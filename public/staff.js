@@ -1,0 +1,276 @@
+'use strict';
+/* Desi And Delicious staff screen. Two roles share this page and the
+ * PIN decides what shows: Kitchen gets the delivery order board and
+ * a view only stock screen. The Owner gets a dashboard, the same
+ * orders board, full inventory, menu timings and settings. The PIN
+ * rides in the x-desi-pin header on every staff call, and the server
+ * checks the role again on every owner only action. */
+let pin = sessionStorage.getItem('desiPin') || '';
+let role = '';
+const $ = id => document.getElementById(id);
+const rs = n => 'Rs ' + n;
+const FLOW = ['Placed', 'Preparing', 'Out for delivery', 'Delivered'];
+const ROLE_TABS = {
+  kitchen: [ ['orders', 'Orders'], ['inventory', 'Inventory'] ],
+  owner: [ ['dashboard', 'Dashboard'], ['orders', 'Orders'], ['inventory', 'Inventory'], ['menu', 'Menu timings'], ['settings', 'Settings'] ]
+};
+let activeTab = 'orders';
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+async function api(path, opts) {
+  const res = await fetch(path, { ...(opts || {}), headers: { 'x-desi-pin': pin, 'Content-Type': 'application/json' } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+function placedLabel(iso) {
+  try {
+    return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Calcutta', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(iso));
+  } catch (e) { return ''; }
+}
+
+/* ---------- login and role tabs ---------- */
+async function tryLogin() {
+  try {
+    const data = await api('/api/staff/session');
+    role = data.role;
+    sessionStorage.setItem('desiPin', pin);
+    $('loginCard').classList.add('hidden');
+    $('staffMain').classList.remove('hidden');
+    $('roleBadge').textContent = role === 'owner' ? 'Owner' : 'Kitchen';
+    $('roleBadge').classList.remove('hidden');
+    buildTabs();
+    if (role === 'owner') loadDashboard();
+    loadOrders(); loadInventory();
+    if (role === 'owner') { loadMenu(); loadSettings(); }
+  } catch (e) {
+    $('loginError').textContent = 'PIN not accepted. Please try again.';
+    sessionStorage.removeItem('desiPin');
+  }
+}
+$('loginBtn').addEventListener('click', () => { pin = $('pinInput').value.trim(); tryLogin(); });
+$('pinInput').addEventListener('keydown', e => { if (e.key === 'Enter') { pin = $('pinInput').value.trim(); tryLogin(); } });
+
+function buildTabs() {
+  const nav = $('tabsNav');
+  nav.innerHTML = '';
+  const tabs = ROLE_TABS[role] || ROLE_TABS.kitchen;
+  activeTab = tabs[0][0];
+  for (const [name, label] of tabs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tab' + (name === activeTab ? ' active' : '');
+    btn.dataset.tab = name;
+    btn.textContent = label;
+    btn.addEventListener('click', () => showTab(name));
+    nav.appendChild(btn);
+  }
+  const out = document.createElement('button');
+  out.type = 'button';
+  out.className = 'tab right';
+  out.textContent = 'Sign out';
+  out.addEventListener('click', () => { sessionStorage.removeItem('desiPin'); location.reload(); });
+  nav.appendChild(out);
+  showTab(activeTab);
+}
+function showTab(name) {
+  activeTab = name;
+  document.querySelectorAll('#tabsNav .tab[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  for (const n of ['dashboard', 'orders', 'inventory', 'menu', 'settings']) {
+    const sec = $('tab-' + n);
+    if (sec) sec.classList.toggle('hidden', n !== name);
+  }
+}
+
+/* ---------- dashboard (owner) ---------- */
+async function loadDashboard() {
+  const data = await api('/api/staff/dashboard');
+  const waiting = (data.byStatus['Placed'] || 0) + (data.byStatus['Preparing'] || 0) + (data.byStatus['Out for delivery'] || 0);
+  $('statGrid').innerHTML =
+    '<div class="stat-card"><span class="stat-num">' + data.ordersToday + '</span><span class="stat-label">Orders today</span></div>' +
+    '<div class="stat-card"><span class="stat-num">' + rs(data.salesToday) + '</span><span class="stat-label">Sales today</span></div>' +
+    '<div class="stat-card"><span class="stat-num">' + waiting + '</span><span class="stat-label">Orders waiting</span></div>' +
+    '<div class="stat-card"><span class="stat-num">' + data.lowStock.length + '</span><span class="stat-label">Items low on stock</span></div>';
+  $('statusCounts').innerHTML = FLOW.map(s =>
+    '<div class="count-row"><span>' + s + '</span><span class="count-num">' + (data.byStatus[s] || 0) + '</span></div>').join('');
+  const host = $('lowStockList');
+  if (!data.lowStock.length) { host.innerHTML = '<p class="empty-note">Nothing is low right now.</p>'; return; }
+  host.innerHTML = data.lowStock.map(i =>
+    '<div class="count-row"><span>' + escapeHtml(i.name) + '</span><span class="low-tag">' + i.stock + ' ' + i.unit + ' left</span></div>').join('');
+}
+$('refreshDashBtn').addEventListener('click', () => loadDashboard().catch(err => alert(err.message)));
+
+/* ---------- orders ---------- */
+async function loadOrders() {
+  const data = await api('/api/staff/orders');
+  $('waNote').classList.toggle('hidden', !!(data.delivery && data.delivery.whatsapp));
+  const host = $('ordersList');
+  host.innerHTML = '';
+  if (!data.orders.length) { host.innerHTML = '<p class="empty-note">No orders yet today.</p>'; return; }
+  for (const o of data.orders) host.appendChild(orderCard(o));
+}
+function orderCard(o) {
+  const el = document.createElement('div');
+  el.className = 'order-card';
+  const idx = FLOW.indexOf(o.status);
+  const next = FLOW[idx + 1];
+  const items = o.items.map(i =>
+    '<div><span>' + escapeHtml(i.name) + ' × ' + i.qty + '</span><span>' + rs(i.lineTotal) + '</span></div>').join('');
+  const waBtn = o.status !== 'Delivered'
+    ? '<a class="btn-whatsapp" href="' + escapeHtml(o.whatsappUrl || '#') + '" target="_blank" rel="noopener">Send delivery details on WhatsApp</a>'
+    : '';
+  el.innerHTML =
+    '<div class="order-top"><span class="order-id">Order ' + o.id + '</span>' +
+    '<span class="status-pill' + (o.status === 'Delivered' ? ' done' : '') + '">' + o.status + '</span></div>' +
+    '<div class="order-meta">Placed at ' + placedLabel(o.placedAt) + '</div>' +
+    '<div class="order-customer"><strong>' + escapeHtml(o.customer.name) + '</strong> &#8226; ' + escapeHtml(o.customer.phone) +
+    '<br>' + escapeHtml(o.customer.area) + '<br>' + escapeHtml(o.customer.address) + '</div>' +
+    '<div class="order-items">' + items + '</div>' +
+    '<div class="order-meta">Packing: ' + escapeHtml(o.packingLabel) + ' (' + rs(o.packingCharge) + ')<br>Delivery: Free</div>' +
+    '<div class="order-total"><span>Total ' + rs(o.total) + '</span>' +
+    (next ? '<button class="btn-gold" data-advance="' + o.id + '" data-next="' + next + '">Move to ' + next + '</button>' : '<span></span>') +
+    '</div>' +
+    (waBtn ? '<div class="order-actions">' + waBtn + '</div>' : '');
+  return el;
+}
+document.addEventListener('click', async e => {
+  const adv = e.target.closest('[data-advance]');
+  if (adv) {
+    try {
+      await api('/api/staff/orders/' + adv.dataset.advance, { method: 'PATCH', body: JSON.stringify({ status: adv.dataset.next }) });
+      loadOrders();
+      if (role === 'owner') loadDashboard().catch(() => {});
+    } catch (err) { alert(err.message); }
+  }
+});
+$('refreshOrdersBtn').addEventListener('click', () => loadOrders().catch(err => alert(err.message)));
+
+/* ---------- inventory ---------- */
+async function loadInventory() {
+  const data = await api('/api/staff/inventory');
+  const owner = role === 'owner';
+  const host = $('stockList');
+  host.innerHTML = '';
+  for (const ing of data.ingredients) {
+    const row = document.createElement('div');
+    row.className = 'stock-row' + (ing.lowStock ? ' low' : '');
+    row.innerHTML =
+      '<span class="stock-name">' + escapeHtml(ing.name) + '</span>' +
+      '<span class="stock-qty">' + ing.stock + ' ' + ing.unit + '</span>' +
+      (ing.lowStock ? '<span class="low-tag">Low stock</span>' : '') +
+      (owner
+        ? '<span class="stock-add"><input type="number" min="1" placeholder="Add qty" id="add-' + ing.id + '">' +
+          '<button class="btn-ghost" data-addstock="' + ing.id + '">Add stock</button>' +
+          '<input type="number" min="0" placeholder="Low at" id="low-' + ing.id + '" value="' + ing.lowAt + '" title="Low stock level">' +
+          '<button class="btn-ghost" data-setlow="' + ing.id + '">Set level</button></span>'
+        : '');
+    host.appendChild(row);
+  }
+  const chost = $('consumptionList');
+  chost.innerHTML = '';
+  if (!data.consumptionToday.length) { chost.innerHTML = '<p class="empty-note">Nothing used yet today.</p>'; return; }
+  for (const c of data.consumptionToday) {
+    const card = document.createElement('div');
+    card.className = 'consumption-card';
+    card.innerHTML = '<div class="dish-line"><span>' + escapeHtml(c.dishName) + '</span><span>' + c.qty + ' sold</span></div>' +
+      c.usage.map(u => '<div><span>' + escapeHtml(u.name) + '</span><span>' + u.qty + ' ' + u.unit + '</span></div>').join('');
+    chost.appendChild(card);
+  }
+}
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-addstock]');
+  if (btn) {
+    const input = $('add-' + btn.dataset.addstock);
+    const qty = parseInt(input.value, 10);
+    if (!qty || qty <= 0) { alert('Please enter a quantity to add.'); return; }
+    try { await api('/api/staff/inventory/' + btn.dataset.addstock + '/add', { method: 'POST', body: JSON.stringify({ qty }) }); loadInventory(); }
+    catch (err) { alert(err.message); }
+  }
+  const low = e.target.closest('[data-setlow]');
+  if (low) {
+    const input = $('low-' + low.dataset.setlow);
+    const lowAt = parseInt(input.value, 10);
+    if (!Number.isInteger(lowAt) || lowAt < 0) { alert('Please enter a low stock level of zero or more.'); return; }
+    try { await api('/api/staff/inventory/' + low.dataset.setlow + '/threshold', { method: 'PATCH', body: JSON.stringify({ lowAt }) }); loadInventory(); }
+    catch (err) { alert(err.message); }
+  }
+});
+$('refreshInvBtn').addEventListener('click', () => loadInventory().catch(err => alert(err.message)));
+
+/* ---------- menu timings (owner) ---------- */
+async function loadMenu() {
+  const data = await api('/api/staff/menu');
+  $('menuEditNote').textContent = 'You can change dish timings and switch dishes on or off.';
+  const host = $('menuList');
+  host.innerHTML = '';
+  for (const d of data.dishes) {
+    const row = document.createElement('div');
+    row.className = 'menu-row';
+    row.innerHTML =
+      '<span class="menu-name">' + escapeHtml(d.name) + '</span>' +
+      '<span class="dim">' + escapeHtml(d.category) + ' &#8226; ' + rs(d.price) + '</span>' +
+      '<label>From <input type="time" id="start-' + d.id + '" value="' + d.startHHMM + '"></label>' +
+      '<label>To <input type="time" id="end-' + d.id + '" value="' + d.endHHMM + '"></label>' +
+      '<label class="switch"><input type="checkbox" id="on-' + d.id + '"' + (d.on ? ' checked' : '') + '> On menu</label>' +
+      '<button class="btn-ghost" data-savedish="' + d.id + '">Save</button>';
+    host.appendChild(row);
+  }
+}
+document.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-savedish]');
+  if (btn) {
+    const id = btn.dataset.savedish;
+    try {
+      await api('/api/staff/dishes/' + id, {
+        method: 'PATCH',
+        body: JSON.stringify({ start: $('start-' + id).value, end: $('end-' + id).value, on: $('on-' + id).checked })
+      });
+      btn.textContent = 'Saved';
+      setTimeout(() => { btn.textContent = 'Save'; }, 1400);
+    } catch (err) { alert(err.message); }
+  }
+});
+$('refreshMenuBtn').addEventListener('click', () => loadMenu().catch(err => alert(err.message)));
+
+/* ---------- settings (owner) ---------- */
+async function loadSettings() {
+  const data = await api('/api/staff/settings');
+  const s = data.settings;
+  $('sOutletName').value = s.outletName || '';
+  $('sTagline').value = s.tagline || '';
+  $('sMealsLine').value = s.mealsLine || '';
+  $('sLocationLine').value = s.locationLine || '';
+  $('sPhone1').value = (s.deliveryPhones || [])[0] || '';
+  $('sPhone2').value = (s.deliveryPhones || [])[1] || '';
+  $('sPackPoly').value = s.packing.polythene;
+  $('sPackPlates').value = s.packing.platesPerPlate;
+  $('sRiderName').value = (s.deliveryPerson && s.deliveryPerson.name) || '';
+  $('sRiderPhone').value = (s.deliveryPerson && s.deliveryPerson.whatsapp) || '';
+}
+$('refreshSettingsBtn').addEventListener('click', () => loadSettings().catch(err => alert(err.message)));
+$('saveSettingsBtn').addEventListener('click', async () => {
+  $('settingsError').textContent = '';
+  $('settingsSaved').classList.add('hidden');
+  const phones = [$('sPhone1').value.trim(), $('sPhone2').value.trim()].filter(Boolean);
+  const payload = {
+    outletName: $('sOutletName').value.trim(),
+    tagline: $('sTagline').value.trim(),
+    mealsLine: $('sMealsLine').value.trim(),
+    locationLine: $('sLocationLine').value.trim(),
+    deliveryPhones: phones,
+    packing: { polythene: parseInt($('sPackPoly').value, 10), platesPerPlate: parseInt($('sPackPlates').value, 10) },
+    deliveryPerson: { name: $('sRiderName').value.trim(), whatsapp: $('sRiderPhone').value.replace(/\D/g, '') }
+  };
+  try {
+    await api('/api/staff/settings', { method: 'PUT', body: JSON.stringify(payload) });
+    $('settingsSaved').classList.remove('hidden');
+    loadOrders().catch(() => {});
+  } catch (err) {
+    $('settingsError').textContent = err.message;
+  }
+});
+
+if (pin) { $('pinInput').value = pin; tryLogin(); }
+setInterval(() => { if (pin && !$('staffMain').classList.contains('hidden')) loadOrders().catch(() => {}); }, 15000);

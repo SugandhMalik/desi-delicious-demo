@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desi And Delicious 100% Pure Veg, Law Gate</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="hero">
+  <div class="hero-inner">
+    <div class="emblem" aria-hidden="true">
+      <svg viewBox="0 0 120 120" width="104" height="104">
+        <defs>
+          <path id="ringPath" d="M 60,60 m -52,0 a 52,52 0 1,1 104,0 a 52,52 0 1,1 -104,0"></path>
+          <linearGradient id="goldGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#F3D27A"></stop>
+            <stop offset="0.55" stop-color="#D9A441"></stop>
+            <stop offset="1" stop-color="#B57F22"></stop>
+          </linearGradient>
+          <radialGradient id="tealGrad" cx="0.5" cy="0.35" r="0.9">
+            <stop offset="0" stop-color="#1D4A54"></stop>
+            <stop offset="1" stop-color="#0C2329"></stop>
+          </radialGradient>
+        </defs>
+        <circle cx="60" cy="60" r="58" fill="url(#tealGrad)"></circle>
+        <circle cx="60" cy="60" r="52" fill="none" stroke="url(#goldGrad)" stroke-width="10"></circle>
+        <text font-size="9.2" letter-spacing="2.1" fill="#12262C" font-family="Georgia, serif" font-weight="bold">
+          <textPath href="#ringPath">PIZZA &amp; CAFE &#8226; DESI &amp; DELICIOUS &#8226; RESTAURANT &#8226;</textPath>
+        </text>
+        <circle cx="60" cy="60" r="45" fill="none" stroke="#EFC26B" stroke-width="0.8" opacity="0.7"></circle>
+        <path d="M45 41 C41.5 33.5 47 27.5 52.5 29.5 C54.5 23.5 65.5 23.5 67.5 29.5 C73 27.5 78.5 33.5 75 41 L73.5 44.5 L46.5 44.5 Z" fill="#F6EEDD"></path>
+        <rect x="46.5" y="44.5" width="27" height="4" rx="2" fill="#EFC26B"></rect>
+        <text x="60" y="94" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="50" font-weight="bold" fill="url(#goldGrad)">D</text>
+      </svg>
+    </div>
+    <h1 class="brand-name">Desi <span class="amp">&amp;</span> Delicious</h1>
+    <div class="brand-badges">
+      <span class="veg-badge"><span class="vegdot"><span></span></span> 100% Pure Veg</span>
+      <span class="gold-badge">Law Gate, Near LPU</span>
+    </div>
+    <p class="tagline">Desi Bhi, Delicious Bhi</p>
+    <p class="brand-sub">A Multi Cuisine Dine In Restaurant</p>
+    <p class="brand-meals">Breakfast &#8226; Lunch &#8226; Dinner</p>
+    <div class="cuisine-chips">
+      <span>North Indian</span><span>South Indian</span><span>Chinese</span><span>Continental</span><span>Pizza &amp; Cafe</span>
+    </div>
+    <p class="delivery-line" id="deliveryLine">For Home Delivery: <strong>97798 73685</strong> &#8226; <strong>70870 12344</strong></p>
+    <div class="photo-strip">
+      <img src="/assets/dishes/dosa.jpg" alt="Masala Dosa">
+      <img src="/assets/dishes/chole-bhature.jpg" alt="Thali">
+      <img src="/assets/dishes/veg-pulao.jpg" alt="Veg Biryani">
+      <img src="/assets/dishes/chai.jpg" alt="Tea">
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card" id="detailsCard">
+    <h2>Your delivery details</h2>
+    <div id="detailsForm">
+      <label>Your name
+        <input id="fName" type="text" autocomplete="name" placeholder="Full name">
+      </label>
+      <label>Mobile number
+        <input id="fPhone" type="tel" autocomplete="tel" placeholder="10 digit mobile number">
+      </label>
+      <label>PG or area name
+        <input id="fArea" type="text" placeholder="Example: Sunrise PG, Law Gate">
+      </label>
+      <label>Full delivery address
+        <textarea id="fAddress" rows="2" placeholder="Room number, building, landmark"></textarea>
+      </label>
+      <p class="form-error" id="detailsError"></p>
+      <button class="btn-gold" id="saveDetailsBtn" type="button">Save and see the menu</button>
+    </div>
+    <div id="detailsSaved" class="hidden">
+      <p class="deliver-to" id="deliverToText"></p>
+      <button class="btn-ghost" id="editDetailsBtn" type="button">Change details</button>
+    </div>
+  </section>
+
+  <section class="card track-card" id="trackCard">
+    <h2>Track your order</h2>
+    <label>Order number
+      <input id="tOrder" type="tel" inputmode="numeric" placeholder="Example: 1001">
+    </label>
+    <label>Mobile number
+      <input id="tPhone" type="tel" placeholder="10 digit mobile number">
+    </label>
+    <p class="form-error" id="trackError"></p>
+    <button class="btn-gold" id="trackBtn" type="button">Track order</button>
+    <div id="trackResult" class="hidden"></div>
+  </section>
+
+  <p class="clock-line">Menu timings apply. Dishes outside their time window stay visible and open at their time. <span id="nowTime"></span></p>
+
+  <div id="menu"></div>
+  <p class="foot-note">Demo ordering page by PerfectManus. Prices include everything, delivery is free in this demo.</p>
+</main>
+
+<div id="cartBar" class="cart-bar hidden">
+  <div class="cart-bar-info"><span id="cartCount"></span><strong id="cartTotal"></strong></div>
+  <button class="btn-gold" id="viewCartBtn" type="button">View cart</button>
+</div>
+
+<div id="checkoutModal" class="modal hidden">
+  <div class="modal-sheet">
+    <div class="modal-head">
+      <h2>Your order</h2>
+      <button class="btn-ghost small" id="closeCheckoutBtn" type="button">Close</button>
+    </div>
+    <div id="checkoutLines"></div>
+    <h3 class="packing-title">Packing for delivery</h3>
+    <p class="packing-sub">Do you need packing plates with your order?</p>
+    <div class="packing-options">
+      <label class="packing-option">
+        <input type="radio" name="packing" value="polythene">
+        <span class="packing-text"><strong>Polythene packing</strong><small id="packPolyPrice">Rs 5 per order</small></span>
+      </label>
+      <label class="packing-option">
+        <input type="radio" name="packing" value="plates">
+        <span class="packing-text"><strong>Plates</strong><small id="packPlatesPrice">Rs 20 per plate</small></span>
+      </label>
+      <div id="platesRow" class="plates-row hidden">
+        <span>Number of plates</span>
+        <div class="stepper">
+          <button type="button" id="plateMinus">−</button>
+          <span id="plateCount">1</span>
+          <button type="button" id="platePlus">+</button>
+        </div>
+      </div>
+      <label class="packing-option">
+        <input type="radio" name="packing" value="none" checked>
+        <span class="packing-text"><strong>No packing needed</strong><small>Rs 0</small></span>
+      </label>
+    </div>
+    <div id="billBox" class="bill-box"></div>
+    <p class="form-error" id="orderError"></p>
+    <button class="btn-gold wide" id="placeOrderBtn" type="button">Place order</button>
+  </div>
+</div>
+
+<div id="successModal" class="modal hidden">
+  <div class="modal-sheet success-sheet">
+    <div class="success-tick">✓</div>
+    <h2>Order placed</h2>
+    <p id="successText"></p>
+    <p class="success-note">The outlet has your order. They will call you on your mobile number if they need anything.</p>
+    <button class="btn-gold wide" id="successTrackBtn" type="button">Track your order</button>
+    <button class="btn-ghost wide-ghost" id="successDoneBtn" type="button">Done</button>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>

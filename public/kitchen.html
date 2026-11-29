@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desi And Delicious, Staff</title>
+<link rel="stylesheet" href="/staff.css">
+</head>
+<body>
+<header class="staff-head">
+  <div>
+    <h1>Desi And Delicious</h1>
+    <p>Staff screen &#8226; Home delivery orders</p>
+  </div>
+  <span id="roleBadge" class="role-badge hidden"></span>
+</header>
+
+<main class="staff-wrap">
+  <section id="loginCard" class="card">
+    <h2>Staff sign in</h2>
+    <p class="dim">Enter your staff PIN to open the staff screen.</p>
+    <div class="login-row">
+      <input id="pinInput" type="password" inputmode="numeric" placeholder="PIN" maxlength="8">
+      <button class="btn-gold" id="loginBtn" type="button">Open</button>
+    </div>
+    <p class="error" id="loginError"></p>
+  </section>
+
+  <div id="staffMain" class="hidden">
+    <nav class="tabs" id="tabsNav"></nav>
+
+    <section id="tab-dashboard" class="hidden">
+      <div class="section-head">
+        <h2>Today at the outlet</h2>
+        <button class="btn-ghost" id="refreshDashBtn" type="button">Refresh</button>
+      </div>
+      <div class="stat-grid" id="statGrid"></div>
+      <h2 class="sub-title">Orders waiting, by status</h2>
+      <div id="statusCounts"></div>
+      <h2 class="sub-title">Low stock</h2>
+      <div id="lowStockList"></div>
+    </section>
+
+    <section id="tab-orders" class="hidden">
+      <div class="section-head">
+        <h2>Delivery orders</h2>
+        <button class="btn-ghost" id="refreshOrdersBtn" type="button">Refresh</button>
+      </div>
+      <p class="note-line hidden" id="waNote">No delivery number is saved yet, so the WhatsApp button lets you pick the contact in WhatsApp. The owner can save the delivery person's number in Owner Settings.</p>
+      <div id="ordersList"></div>
+    </section>
+
+    <section id="tab-inventory" class="hidden">
+      <div class="section-head">
+        <h2>Stock</h2>
+        <button class="btn-ghost" id="refreshInvBtn" type="button">Refresh</button>
+      </div>
+      <div id="stockList"></div>
+      <h2 class="sub-title">Used today, per dish</h2>
+      <div id="consumptionList"></div>
+    </section>
+
+    <section id="tab-menu" class="hidden">
+      <div class="section-head">
+        <h2>Menu and time windows</h2>
+        <button class="btn-ghost" id="refreshMenuBtn" type="button">Refresh</button>
+      </div>
+      <p class="dim" id="menuEditNote"></p>
+      <div id="menuList"></div>
+    </section>
+
+    <section id="tab-settings" class="hidden">
+      <div class="section-head">
+        <h2>Settings</h2>
+        <button class="btn-ghost" id="refreshSettingsBtn" type="button">Refresh</button>
+      </div>
+      <div class="card settings-card">
+        <h3>Outlet</h3>
+        <label>Outlet name
+          <input id="sOutletName" type="text" maxlength="60">
+        </label>
+        <label>Tagline
+          <input id="sTagline" type="text" maxlength="80">
+        </label>
+        <label>Meals line
+          <input id="sMealsLine" type="text" maxlength="80">
+        </label>
+        <label>Location line
+          <input id="sLocationLine" type="text" maxlength="80">
+        </label>
+        <label>Delivery number 1 (shown to customers)
+          <input id="sPhone1" type="tel" maxlength="20">
+        </label>
+        <label>Delivery number 2 (shown to customers)
+          <input id="sPhone2" type="tel" maxlength="20">
+        </label>
+        <h3>Packing prices</h3>
+        <label>Polythene packing, Rs per order
+          <input id="sPackPoly" type="number" min="0" max="1000">
+        </label>
+        <label>Plates packing, Rs per plate
+          <input id="sPackPlates" type="number" min="0" max="1000">
+        </label>
+        <h3>Delivery person</h3>
+        <p class="dim">Delivery order details are sent to this WhatsApp number from the Orders screen.</p>
+        <label>Delivery person name
+          <input id="sRiderName" type="text" maxlength="60">
+        </label>
+        <label>Delivery person WhatsApp number
+          <input id="sRiderPhone" type="tel" inputmode="numeric" maxlength="10" placeholder="10 digit mobile number">
+        </label>
+        <p class="error" id="settingsError"></p>
+        <p class="saved-line hidden" id="settingsSaved">Settings saved.</p>
+        <button class="btn-gold" id="saveSettingsBtn" type="button">Save settings</button>
+      </div>
+    </section>
+  </div>
+</main>
+<script src="/staff.js"></script>
+</body>
+</html>
