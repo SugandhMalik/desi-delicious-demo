@@ -188,6 +188,27 @@ function loadState() {
 }
 loadState();
 
+/* ---------------- rider live location ----------------
+ * While an order is Out for delivery, the delivery person's phone
+ * can post its live position to the order. The customer track view
+ * then shows how far the rider is from the delivery point the
+ * customer optionally shared when ordering. Sharing stops the
+ * moment the order is marked Delivered: the stored position is
+ * cleared and no new position is accepted. */
+function validLatLng(lat, lng) {
+  return typeof lat === 'number' && typeof lng === 'number' &&
+    Number.isFinite(lat) && Number.isFinite(lng) &&
+    lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+}
+function haversineMeters(aLat, aLng, bLat, bLng) {
+  const R = 6371000;
+  const rad = d => d * Math.PI / 180;
+  const dLat = rad(bLat - aLat), dLng = rad(bLng - aLng);
+  const s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return Math.round(2 * R * Math.asin(Math.sqrt(s)));
+}
+
 function dishById(id) { return state.dishes.find(d => d.id === id) || null; }
 function ingById(id) { return state.ingredients.find(i => i.id === id) || null; }
 
@@ -280,10 +301,17 @@ async function placeOrder(req, res) {
     packingLabel = PACKING.plates.label + ' (' + plates + (plates === 1 ? ' plate' : ' plates') + ')';
   } else if (pk.type !== 'none') return sendJson(res, 400, { error: 'Please choose a packing option' });
 
+  /* Optional delivery point for live rider tracking. The order
+   * works fully without it; with it, the track page can show the
+   * rider's distance from the customer's own location. */
+  const custLat = Number(c.lat), custLng = Number(c.lng);
+  const hasPoint = validLatLng(custLat, custLng);
+
   const total = itemsTotal + packingCharge; // delivery charge is Rs 0 in this demo
   const order = {
     id: state.nextOrderId++,
-    customer: { name, phone, address, area },
+    customer: { name, phone, address, area, lat: hasPoint ? custLat : null, lng: hasPoint ? custLng : null },
+    rider: null,
     items: lines,
     itemsTotal, packingType: pk.type, plates, packingLabel, packingCharge,
     deliveryCharge: 0, total,
@@ -356,11 +384,27 @@ function trackOrder(req, res, url) {
   if (!order || phone.length < 10 || phone !== orderPhone) {
     return sendJson(res, 404, { error: 'Order not found. Please check the order number and mobile number.' });
   }
+  /* Live rider view: only while the order is out for delivery and
+   * the rider is sharing. Distance is measured to the delivery
+   * point the customer shared at order time, when they shared one. */
+  let rider = null;
+  if (order.status === 'Out for delivery') {
+    rider = { sharing: !!(order.rider && order.rider.lat !== null), updatedAt: null, distanceMeters: null, stage: 'waiting' };
+    if (order.rider) {
+      rider.updatedAt = order.rider.at;
+      if (validLatLng(order.customer.lat, order.customer.lng)) {
+        rider.distanceMeters = haversineMeters(order.rider.lat, order.rider.lng, order.customer.lat, order.customer.lng);
+        rider.stage = rider.distanceMeters <= 100 ? 'reached' : rider.distanceMeters <= 500 ? 'nearby' : 'on_the_way';
+      } else {
+        rider.stage = 'on_the_way';
+      }
+    }
+  }
   return sendJson(res, 200, {
     order: {
       id: order.id, status: order.status, items: order.items,
       packingLabel: order.packingLabel, packingCharge: order.packingCharge,
-      total: order.total, placedAt: order.placedAt
+      total: order.total, placedAt: order.placedAt, rider
     }
   });
 }
@@ -438,8 +482,28 @@ async function staffAdvance(req, res, id) {
   const idx = ORDER_FLOW.indexOf(order.status);
   if (ORDER_FLOW[idx + 1] !== next) return sendJson(res, 400, { error: 'Status can only move one step forward' });
   order.status = next;
+  /* Delivered ends live location sharing for good. */
+  if (next === 'Delivered') order.rider = null;
   saveState();
   return sendJson(res, 200, { order });
+}
+/* The delivery person's phone posts its live position here while
+ * the order is Out for delivery. Any staff PIN can post it: the
+ * rider may be carrying either phone. Positions posted at any
+ * other status are refused, so sharing cannot run early or late. */
+async function staffRiderLocation(req, res, id) {
+  const order = state.orders.find(o => o.id === Number(id));
+  if (!order) return sendJson(res, 404, { error: 'Order not found' });
+  if (order.status !== 'Out for delivery') {
+    return sendJson(res, 400, { error: 'Location sharing runs only while the order is out for delivery' });
+  }
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const lat = Number(body.lat), lng = Number(body.lng);
+  if (!validLatLng(lat, lng)) return sendJson(res, 400, { error: 'Location looks wrong' });
+  order.rider = { lat, lng, at: new Date().toISOString() };
+  saveState();
+  return sendJson(res, 200, { rider: order.rider });
 }
 function staffInventory(res) {
   const today = istDateKey();
@@ -515,6 +579,8 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/staff/orders' && req.method === 'GET') return staffOrders(res);
       const adv = /^\/api\/staff\/orders\/(\d+)$/.exec(p);
       if (adv && req.method === 'PATCH') return staffAdvance(req, res, adv[1]);
+      const loc = /^\/api\/staff\/orders\/(\d+)\/location$/.exec(p);
+      if (loc && req.method === 'POST') return staffRiderLocation(req, res, loc[1]);
       if (p === '/api/staff/dashboard' && req.method === 'GET') {
         if (role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can see the dashboard' });
         return staffDashboard(res);
@@ -557,4 +623,4 @@ if (require.main === module) {
   server.listen(PORT, () => console.log('Desi And Delicious demo running on port ' + PORT));
 }
 
-module.exports = { availabilityFor, fmtTime, parseTime, istMinutesNow, istDateKey, seedState, PACKING, ORDER_FLOW, defaultSettings, buildDeliveryMessage, buildWhatsAppLink };
+module.exports = { availabilityFor, fmtTime, parseTime, istMinutesNow, istDateKey, seedState, PACKING, ORDER_FLOW, defaultSettings, buildDeliveryMessage, buildWhatsAppLink, haversineMeters, validLatLng };
