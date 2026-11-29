@@ -102,10 +102,62 @@ async function loadDashboard() {
 }
 $('refreshDashBtn').addEventListener('click', () => loadDashboard().catch(err => alert(err.message)));
 
+/* ---------- rider live location ----------
+ * The delivery person's phone shares its position for one order at
+ * a time, only while that order is Out for delivery. Sharing runs
+ * on this phone only while this page stays open, and the server
+ * clears the stored position when the order is marked Delivered. */
+let shareWatch = null;
+let shareOrderId = null;
+let shareLastSent = 0;
+function sharingNow() { return shareWatch !== null && shareOrderId !== null; }
+async function sendRiderPos(orderId, lat, lng) {
+  try { await api('/api/staff/orders/' + orderId + '/location', { method: 'POST', body: JSON.stringify({ lat, lng }) }); }
+  catch (e) { /* next position update retries on its own */ }
+}
+function startSharing(orderId) {
+  if (!navigator.geolocation) { alert('This phone cannot share its location.'); return; }
+  stopSharing();
+  shareOrderId = orderId;
+  shareLastSent = 0;
+  shareWatch = navigator.geolocation.watchPosition(
+    pos => {
+      const now = Date.now();
+      if (now - shareLastSent < 8000) return;
+      shareLastSent = now;
+      sendRiderPos(orderId, pos.coords.latitude, pos.coords.longitude);
+    },
+    () => { alert('Location sharing stopped. Please allow location on this phone to share it.'); stopSharing(); loadOrders().catch(() => {}); },
+    { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 }
+  );
+  loadOrders().catch(() => {});
+}
+function stopSharing() {
+  if (shareWatch !== null && navigator.geolocation) navigator.geolocation.clearWatch(shareWatch);
+  shareWatch = null;
+  shareOrderId = null;
+}
+function riderPanel(o) {
+  if (o.status !== 'Out for delivery') return '';
+  if (sharingNow() && shareOrderId === o.id) {
+    return '<div class="rider-panel live"><span class="rider-live-dot"></span> Sharing your live location for this order. Keep this page open.' +
+      '<button class="btn-ghost" data-share-stop="1" type="button">Stop sharing</button></div>';
+  }
+  const seen = o.rider && o.rider.at
+    ? '<span class="rider-seen">Rider location was shared for this order.</span>' : '';
+  return '<div class="rider-panel">' + seen +
+    '<button class="btn-gold" data-share-start="' + o.id + '" type="button">Share my location for this delivery</button></div>';
+}
+
 /* ---------- orders ---------- */
 async function loadOrders() {
   const data = await api('/api/staff/orders');
   $('waNote').classList.toggle('hidden', !!(data.delivery && data.delivery.whatsapp));
+  /* If the order being shared has left Out for delivery, sharing ends. */
+  if (sharingNow()) {
+    const mine = data.orders.find(o => o.id === shareOrderId);
+    if (!mine || mine.status !== 'Out for delivery') stopSharing();
+  }
   const host = $('ordersList');
   host.innerHTML = '';
   if (!data.orders.length) { host.innerHTML = '<p class="empty-note">No orders yet today.</p>'; return; }
@@ -132,10 +184,15 @@ function orderCard(o) {
     '<div class="order-total"><span>Total ' + rs(o.total) + '</span>' +
     (next ? '<button class="btn-gold" data-advance="' + o.id + '" data-next="' + next + '">Move to ' + next + '</button>' : '<span></span>') +
     '</div>' +
+    riderPanel(o) +
     (waBtn ? '<div class="order-actions">' + waBtn + '</div>' : '');
   return el;
 }
 document.addEventListener('click', async e => {
+  const start = e.target.closest('[data-share-start]');
+  if (start) { startSharing(Number(start.dataset.shareStart)); return; }
+  const stop = e.target.closest('[data-share-stop]');
+  if (stop) { stopSharing(); loadOrders().catch(() => {}); return; }
   const adv = e.target.closest('[data-advance]');
   if (adv) {
     try {

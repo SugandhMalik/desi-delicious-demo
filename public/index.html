@@ -71,11 +71,19 @@
       <label>Full delivery address
         <textarea id="fAddress" rows="2" placeholder="Room number, building, landmark"></textarea>
       </label>
+      <div class="loc-row">
+        <button class="btn-ghost" id="locBtn" type="button">Use my current location</button>
+        <span class="loc-status" id="locStatus">Optional. With your location saved, you can watch your rider reach you live.</span>
+      </div>
       <p class="form-error" id="detailsError"></p>
       <button class="btn-gold" id="saveDetailsBtn" type="button">Save and see the menu</button>
     </div>
     <div id="detailsSaved" class="hidden">
       <p class="deliver-to" id="deliverToText"></p>
+      <div class="loc-row">
+        <button class="btn-ghost" id="locBtnSaved" type="button">Update my location</button>
+        <span class="loc-status" id="locStatusSaved"></span>
+      </div>
       <button class="btn-ghost" id="editDetailsBtn" type="button">Change details</button>
     </div>
   </section>

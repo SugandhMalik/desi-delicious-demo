@@ -246,3 +246,18 @@ input:focus, textarea:focus { outline: 2px solid var(--gold); border-color: tran
 .track-step.done { border-color: rgba(46, 158, 87, 0.6); color: #7BD99B; }
 .track-step.current { background: linear-gradient(180deg, var(--gold-pale), var(--gold) 60%, #C08A2D); color: var(--ink); border-color: transparent; }
 #trackResult .btn-ghost { margin-top: 12px; }
+
+/* Delivery details location row and the live rider block */
+.loc-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 4px; }
+.loc-status { font-size: 13px; color: var(--cream-dim); flex: 1; min-width: 180px; }
+.rider-box {
+  border: 1px solid rgba(246, 238, 221, 0.22); border-radius: 12px;
+  padding: 12px 14px; margin: 0 0 12px; background: rgba(8, 25, 30, 0.55);
+}
+.rider-box.live { border-color: rgba(46, 158, 87, 0.65); }
+.rider-box .rider-title { font-weight: 700; color: var(--gold-pale); font-size: 14.5px; margin-bottom: 4px; }
+.rider-box.live .rider-title { color: #7BD99B; }
+.rider-box p { margin: 3px 0; font-size: 14px; }
+.rider-box .rider-stage { font-weight: 700; font-size: 15px; }
+.rider-box .rider-dist { color: var(--gold-pale); font-weight: 700; }
+.rider-box .rider-updated { color: var(--cream-dim); font-size: 12.5px; }

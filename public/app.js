@@ -20,13 +20,40 @@ const rs = n => 'Rs ' + n;
 function dishById(id) { return dishes.find(d => d.id === id) || null; }
 
 /* ---------- details ---------- */
+/* Optional delivery point for live rider tracking. Captured only
+ * when the customer taps the location button; never required. */
+let pendingLoc = null;
+function hasLoc(c) { return c && typeof c.lat === 'number' && typeof c.lng === 'number'; }
+function captureLocation(statusEl, after) {
+  if (!navigator.geolocation) { statusEl.textContent = 'This phone cannot share its location.'; return; }
+  statusEl.textContent = 'Getting your location, please allow it on the prompt.';
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      pendingLoc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      statusEl.textContent = 'Location saved. You can watch your rider reach this point live.';
+      if (after) after(pendingLoc);
+    },
+    () => { statusEl.textContent = 'Location was not shared. Your order still works fully without it.'; },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+  );
+}
+$('locBtn').addEventListener('click', () => captureLocation($('locStatus')));
+$('locBtnSaved').addEventListener('click', () => captureLocation($('locStatusSaved'), loc => {
+  customer = { ...customer, lat: loc.lat, lng: loc.lng };
+  localStorage.setItem('desiCustomer', JSON.stringify(customer));
+  showDetailsState();
+}));
 function showDetailsState() {
   if (customer && customer.name) {
     $('detailsForm').classList.add('hidden');
     $('detailsSaved').classList.remove('hidden');
     $('deliverToText').innerHTML =
       'Deliver to <strong>' + escapeHtml(customer.name) + '</strong>, ' + escapeHtml(customer.area) +
-      '<br>' + escapeHtml(customer.address) + '<br>Mobile: ' + escapeHtml(customer.phone);
+      '<br>' + escapeHtml(customer.address) + '<br>Mobile: ' + escapeHtml(customer.phone) +
+      (hasLoc(customer) ? '<br>Live tracking point: saved on this phone' : '<br>Live tracking point: not saved yet');
+    $('locStatusSaved').textContent = hasLoc(customer)
+      ? 'Your rider can be tracked live to this point.'
+      : 'Optional. Save your location to watch your rider reach you live.';
   } else {
     $('detailsForm').classList.remove('hidden');
     $('detailsSaved').classList.add('hidden');
@@ -46,6 +73,7 @@ $('saveDetailsBtn').addEventListener('click', () => {
   if (!address) { $('detailsError').textContent = 'Please add your full delivery address.'; return; }
   $('detailsError').textContent = '';
   customer = { name, phone, area, address };
+  if (pendingLoc) { customer.lat = pendingLoc.lat; customer.lng = pendingLoc.lng; }
   localStorage.setItem('desiCustomer', JSON.stringify(customer));
   showDetailsState();
   document.querySelector('.cat-title')?.scrollIntoView({ behavior: 'smooth' });
@@ -53,6 +81,8 @@ $('saveDetailsBtn').addEventListener('click', () => {
 $('editDetailsBtn').addEventListener('click', () => {
   $('fName').value = customer.name; $('fPhone').value = customer.phone;
   $('fArea').value = customer.area; $('fAddress').value = customer.address;
+  pendingLoc = hasLoc(customer) ? { lat: customer.lat, lng: customer.lng } : null;
+  if (pendingLoc) $('locStatus').textContent = 'Location saved. You can watch your rider reach this point live.';
   $('detailsForm').classList.remove('hidden');
   $('detailsSaved').classList.add('hidden');
 });
@@ -248,21 +278,62 @@ async function loadSettings() {
 
 /* ---------- track your order ---------- */
 const TRACK_FLOW = ['Placed', 'Preparing', 'Out for delivery', 'Delivered'];
-async function trackOrder() {
+async function trackOrder(silent) {
   const id = $('tOrder').value.trim();
   const phone = $('tPhone').value.replace(/\D/g, '');
-  $('trackError').textContent = '';
-  $('trackResult').classList.add('hidden');
-  if (!id) { $('trackError').textContent = 'Please add your order number.'; return; }
-  if (phone.length < 10) { $('trackError').textContent = 'Please add the mobile number used for the order.'; return; }
+  if (!silent) {
+    $('trackError').textContent = '';
+    $('trackResult').classList.add('hidden');
+    if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
+  }
+  if (!id) { if (!silent) $('trackError').textContent = 'Please add your order number.'; return; }
+  if (phone.length < 10) { if (!silent) $('trackError').textContent = 'Please add the mobile number used for the order.'; return; }
   try {
     const res = await fetch('/api/track?order=' + encodeURIComponent(id) + '&phone=' + encodeURIComponent(phone));
     const data = await res.json();
-    if (!res.ok) { $('trackError').textContent = data.error || 'Order not found.'; return; }
+    if (!res.ok) { if (!silent) $('trackError').textContent = data.error || 'Order not found.'; return; }
     renderTrack(data.order);
   } catch (e) {
-    $('trackError').textContent = 'Could not reach the outlet. Please try again.';
+    if (!silent) $('trackError').textContent = 'Could not reach the outlet. Please try again.';
   }
+}
+/* While the order is out for delivery the track view refreshes
+ * itself, so the rider's distance stays live without the customer
+ * tapping anything. The timer stops on any other status. */
+let trackTimer = null;
+function manageTrackTimer(status) {
+  if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
+  if (status === 'Out for delivery') {
+    trackTimer = setInterval(() => { trackOrder(true); }, 12000);
+  }
+}
+function fmtDistance(m) {
+  if (m === null || m === undefined) return '';
+  if (m < 1000) return 'about ' + Math.max(10, Math.round(m / 10) * 10) + ' m away from you';
+  return 'about ' + (m / 1000).toFixed(1) + ' km away from you';
+}
+function agoLabel(iso) {
+  if (!iso) return '';
+  const secs = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (secs < 8) return 'just now';
+  if (secs < 60) return secs + ' seconds ago';
+  return Math.round(secs / 60) + ' min ago';
+}
+function riderBlock(o) {
+  if (o.status !== 'Out for delivery' || !o.rider) return '';
+  const r = o.rider;
+  if (!r.sharing) {
+    return '<div class="rider-box"><div class="rider-title">Rider location</div>' +
+      '<p>Your order is out for delivery. The rider has not started live location yet.</p></div>';
+  }
+  const stageLine = r.stage === 'reached'
+    ? 'Your rider has reached your area. Please be ready at your gate.'
+    : r.stage === 'nearby' ? 'Your rider is nearby.' : 'Your rider is on the way.';
+  const dist = fmtDistance(r.distanceMeters);
+  return '<div class="rider-box live"><div class="rider-title">Your rider is live</div>' +
+    '<p class="rider-stage">' + stageLine + '</p>' +
+    (dist ? '<p class="rider-dist">' + dist + '</p>' : '<p>Live location is on. Distance needs your saved location point.</p>') +
+    '<p class="rider-updated">Location updated ' + agoLabel(r.updatedAt) + '. This page refreshes on its own.</p></div>';
 }
 function renderTrack(o) {
   const idx = TRACK_FLOW.indexOf(o.status);
@@ -272,14 +343,15 @@ function renderTrack(o) {
     '<div class="line-row"><span>' + escapeHtml(i.name) + ' <small>× ' + i.qty + '</small></span><span>' + rs(i.lineTotal) + '</span></div>').join('');
   $('trackResult').innerHTML =
     '<div class="track-status-line">Order ' + o.id + ' is <strong>' + o.status + '</strong></div>' +
-    '<div class="track-steps">' + steps + '</div>' + lines +
+    '<div class="track-steps">' + steps + '</div>' + riderBlock(o) + lines +
     '<div class="line-row"><span>' + escapeHtml(o.packingLabel) + '</span><span>' + rs(o.packingCharge) + '</span></div>' +
     '<div class="line-row bill-total"><span>Total</span><span>' + rs(o.total) + '</span></div>' +
     '<button class="btn-ghost" id="trackRefreshBtn" type="button">Refresh status</button>';
   $('trackResult').classList.remove('hidden');
-  $('trackRefreshBtn').addEventListener('click', trackOrder);
+  $('trackRefreshBtn').addEventListener('click', () => trackOrder());
+  manageTrackTimer(o.status);
 }
-$('trackBtn').addEventListener('click', trackOrder);
+$('trackBtn').addEventListener('click', () => trackOrder());
 
 showDetailsState();
 loadSettings().catch(() => {});
