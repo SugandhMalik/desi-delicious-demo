@@ -1,0 +1,560 @@
+'use strict';
+/*
+ * Desi And Delicious 100% Pure Veg
+ * A self contained demo of the PerfectManus home delivery ordering
+ * system, built for one outlet at Law Gate near LPU. One Node file,
+ * no dependencies. State lives in memory while the app runs; when
+ * DESI_STATE_FILE is set the whole state is snapshotted to that JSON
+ * file on every change and a restart picks up where it left off.
+ * With no file set a restart resets to the seed.
+ *
+ * The headline feature is time based menu availability: every dish
+ * carries a start and end time in IST. Outside its window a dish is
+ * visible but locked, with a label saying when it can be ordered.
+ * Availability is always judged on the server in Asia/Calcutta time.
+ *
+ * Staff codes: Kitchen 2345, Owner 1234.
+ * Staff calls carry the code in the x-desi-pin header.
+ */
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { URL } = require('url');
+
+const PORT = process.env.PORT || 3104;
+const PUBLIC = path.join(__dirname, 'public');
+const STATE_FILE = process.env.DESI_STATE_FILE || '';
+
+const ROLES = { '2345': 'kitchen', '1234': 'owner' };
+const ORDER_FLOW = ['Placed', 'Preparing', 'Out for delivery', 'Delivered'];
+const PACKING = {
+  polythene: { label: 'Polythene packing', charge: 5 },
+  plates: { label: 'Plates packing', perPlate: 20 },
+  none: { label: 'No packing needed', charge: 0 }
+};
+
+/* Outlet settings live in state so the owner can edit them on the
+ * Settings screen and they ride along in the JSON snapshot. The
+ * delivery person starts empty on purpose: no real number is ever
+ * seeded. Packing prices seed at the PACKING defaults above. */
+function defaultSettings() {
+  return {
+    outletName: 'Desi And Delicious',
+    tagline: 'Desi Bhi, Delicious Bhi',
+    mealsLine: 'Breakfast, Lunch, Dinner',
+    locationLine: 'Law Gate, Near LPU',
+    deliveryPhones: ['97798 73685', '70870 12344'],
+    packing: { polythene: PACKING.polythene.charge, platesPerPlate: PACKING.plates.perPlate },
+    deliveryPerson: { name: '', whatsapp: '' }
+  };
+}
+
+/* ---------------- time helpers (Asia/Calcutta) ---------------- */
+function istParts(date) {
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Calcutta', hour: '2-digit', minute: '2-digit', hour12: false
+  });
+  const parts = fmt.formatToParts(date || new Date());
+  let h = 0, m = 0;
+  for (const p of parts) {
+    if (p.type === 'hour') h = parseInt(p.value, 10) % 24;
+    if (p.type === 'minute') m = parseInt(p.value, 10);
+  }
+  return { minutes: h * 60 + m };
+}
+function istMinutesNow() { return istParts(new Date()).minutes; }
+function istDateKey(date) {
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Calcutta', year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  return fmt.format(date || new Date()); // YYYY-MM-DD in IST
+}
+function fmtTime(mins) {
+  const h24 = Math.floor(mins / 60) % 24;
+  const m = mins % 60;
+  const suffix = h24 >= 12 ? 'PM' : 'AM';
+  let h = h24 % 12; if (h === 0) h = 12;
+  return h + ':' + String(m).padStart(2, '0') + ' ' + suffix;
+}
+function parseTime(str) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(str || '').trim());
+  if (!m) return null;
+  const h = parseInt(m[1], 10), mi = parseInt(m[2], 10);
+  if (h > 23 || mi > 59) return null;
+  return h * 60 + mi;
+}
+function toHHMM(mins) {
+  return String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+}
+
+/* Availability for one dish at a given IST minute of day.
+ * A window of 0 to 1439 means all day. A dish switched off by the
+ * owner is never available. */
+function availabilityFor(dish, nowMin) {
+  if (!dish.on) return { available: false, state: 'off', label: 'Not available today' };
+  const start = dish.start, end = dish.end;
+  const allDay = start === 0 && end === 1439;
+  let inside;
+  if (start <= end) inside = nowMin >= start && nowMin <= end;
+  else inside = nowMin >= start || nowMin <= end; // window wraps past midnight
+  if (inside) {
+    if (allDay) return { available: true, state: 'open', label: 'Available all day' };
+    return { available: true, state: 'open', label: 'Available till ' + fmtTime(end) };
+  }
+  return { available: false, state: 'locked', label: 'Available after ' + fmtTime(start) };
+}
+
+/* ---------------- seed data ---------------- */
+function seedState() {
+  const ingredients = [
+    { id: 'rice', name: 'Rice', unit: 'g', stock: 20000, lowAt: 2000 },
+    { id: 'atta', name: 'Atta (flour)', unit: 'g', stock: 15000, lowAt: 1500 },
+    { id: 'dal', name: 'Dal', unit: 'g', stock: 10000, lowAt: 1000 },
+    { id: 'potato', name: 'Potato', unit: 'g', stock: 12000, lowAt: 1500 },
+    { id: 'onion', name: 'Onion', unit: 'g', stock: 8000, lowAt: 1000 },
+    { id: 'tomato', name: 'Tomato', unit: 'g', stock: 8000, lowAt: 1000 },
+    { id: 'paneer', name: 'Paneer', unit: 'g', stock: 5000, lowAt: 800 },
+    { id: 'ghee', name: 'Ghee', unit: 'g', stock: 3000, lowAt: 400 },
+    { id: 'oil', name: 'Oil', unit: 'ml', stock: 5000, lowAt: 500 },
+    { id: 'curd', name: 'Curd', unit: 'g', stock: 6000, lowAt: 800 },
+    { id: 'milk', name: 'Milk', unit: 'ml', stock: 8000, lowAt: 1000 },
+    { id: 'sugar', name: 'Sugar', unit: 'g', stock: 4000, lowAt: 500 },
+    { id: 'khoya', name: 'Khoya', unit: 'g', stock: 2000, lowAt: 300 },
+    { id: 'coffee-powder', name: 'Coffee powder', unit: 'g', stock: 500, lowAt: 100 },
+    { id: 'masala-mix', name: 'Masala mix', unit: 'g', stock: 2000, lowAt: 300 }
+  ];
+  const dishes = [
+    /* South Indian, day window 8:00 AM to 4:00 PM */
+    { id: 'masala-dosa', name: 'Masala Dosa', category: 'South Indian', price: 120, start: 480, end: 960, on: true, img: 'dosa.jpg',
+      recipe: [ { ing: 'rice', qty: 80 }, { ing: 'dal', qty: 20 }, { ing: 'potato', qty: 60 }, { ing: 'onion', qty: 20 }, { ing: 'oil', qty: 10 }, { ing: 'masala-mix', qty: 5 } ] },
+    { id: 'idli-sambar', name: 'Idli Sambar (4 pc)', category: 'South Indian', price: 80, start: 480, end: 960, on: true, img: '',
+      recipe: [ { ing: 'rice', qty: 60 }, { ing: 'dal', qty: 40 }, { ing: 'onion', qty: 10 }, { ing: 'tomato', qty: 20 }, { ing: 'oil', qty: 5 }, { ing: 'masala-mix', qty: 5 } ] },
+    { id: 'medu-vada', name: 'Medu Vada', category: 'South Indian', price: 70, start: 480, end: 960, on: true, img: 'samosa.jpg',
+      recipe: [ { ing: 'dal', qty: 50 }, { ing: 'onion', qty: 10 }, { ing: 'oil', qty: 15 }, { ing: 'masala-mix', qty: 3 } ] },
+    { id: 'onion-uttapam', name: 'Onion Uttapam', category: 'South Indian', price: 110, start: 480, end: 960, on: true, img: '',
+      recipe: [ { ing: 'rice', qty: 70 }, { ing: 'dal', qty: 20 }, { ing: 'onion', qty: 40 }, { ing: 'tomato', qty: 20 }, { ing: 'oil', qty: 10 } ] },
+    /* Evening Thali, 5:00 PM to 10:00 PM */
+    { id: 'desi-ghee-thali', name: 'Desi Ghee Thali', category: 'Evening Thali', price: 199, start: 1020, end: 1320, on: true, img: 'chole-bhature.jpg',
+      recipe: [ { ing: 'rice', qty: 80 }, { ing: 'atta', qty: 60 }, { ing: 'dal', qty: 50 }, { ing: 'potato', qty: 50 }, { ing: 'onion', qty: 30 }, { ing: 'tomato', qty: 30 }, { ing: 'ghee', qty: 15 }, { ing: 'oil', qty: 10 }, { ing: 'curd', qty: 50 }, { ing: 'masala-mix', qty: 8 } ] },
+    { id: 'deluxe-thali', name: 'Deluxe Thali', category: 'Evening Thali', price: 249, start: 1020, end: 1320, on: true, img: 'veg-crispy.jpg',
+      recipe: [ { ing: 'rice', qty: 90 }, { ing: 'atta', qty: 70 }, { ing: 'dal', qty: 60 }, { ing: 'paneer', qty: 40 }, { ing: 'potato', qty: 50 }, { ing: 'onion', qty: 30 }, { ing: 'tomato', qty: 40 }, { ing: 'ghee', qty: 20 }, { ing: 'oil', qty: 10 }, { ing: 'curd', qty: 60 }, { ing: 'masala-mix', qty: 10 } ] },
+    { id: 'paneer-thali', name: 'Paneer Thali', category: 'Evening Thali', price: 229, start: 1020, end: 1320, on: true, img: 'kadai-paneer.jpg',
+      recipe: [ { ing: 'rice', qty: 80 }, { ing: 'atta', qty: 60 }, { ing: 'dal', qty: 40 }, { ing: 'paneer', qty: 80 }, { ing: 'onion', qty: 30 }, { ing: 'tomato', qty: 40 }, { ing: 'ghee', qty: 15 }, { ing: 'oil', qty: 10 }, { ing: 'curd', qty: 50 }, { ing: 'masala-mix', qty: 8 } ] },
+    /* All day, 12:00 AM to 11:59 PM */
+    { id: 'veg-biryani', name: 'Veg Biryani', category: 'All Day', price: 149, start: 0, end: 1439, on: true, img: 'veg-pulao.jpg',
+      recipe: [ { ing: 'rice', qty: 100 }, { ing: 'potato', qty: 40 }, { ing: 'onion', qty: 30 }, { ing: 'tomato', qty: 20 }, { ing: 'oil', qty: 15 }, { ing: 'curd', qty: 30 }, { ing: 'masala-mix', qty: 10 } ] },
+    { id: 'dal-tadka', name: 'Dal Tadka', category: 'All Day', price: 130, start: 0, end: 1439, on: true, img: 'dal-makhani.jpg',
+      recipe: [ { ing: 'dal', qty: 70 }, { ing: 'onion', qty: 20 }, { ing: 'tomato', qty: 30 }, { ing: 'ghee', qty: 10 }, { ing: 'oil', qty: 5 }, { ing: 'masala-mix', qty: 5 } ] },
+    { id: 'jeera-rice', name: 'Jeera Rice', category: 'All Day', price: 110, start: 0, end: 1439, on: true, img: 'jeera-rice.jpg',
+      recipe: [ { ing: 'rice', qty: 90 }, { ing: 'ghee', qty: 8 }, { ing: 'masala-mix', qty: 2 } ] },
+    { id: 'gulab-jamun', name: 'Gulab Jamun (2 pc)', category: 'All Day', price: 50, start: 0, end: 1439, on: true, img: 'gulab-jamun.jpg',
+      recipe: [ { ing: 'khoya', qty: 40 }, { ing: 'sugar', qty: 20 }, { ing: 'ghee', qty: 5 } ] },
+    /* Breads, all day */
+    { id: 'butter-roti', name: 'Butter Roti', category: 'Breads', price: 15, start: 0, end: 1439, on: true, img: 'garlic-naan.jpg',
+      recipe: [ { ing: 'atta', qty: 30 }, { ing: 'ghee', qty: 3 } ] },
+    /* Drinks, all day. Steamed tea and coffee from the outlet board. */
+    { id: 'masala-chaas', name: 'Masala Chaas', category: 'Drinks', price: 40, start: 0, end: 1439, on: true, img: 'lassi.jpg',
+      recipe: [ { ing: 'curd', qty: 100 }, { ing: 'masala-mix', qty: 2 } ] },
+    { id: 'tea', name: 'Tea', category: 'Drinks', price: 25, start: 0, end: 1439, on: true, img: 'chai.jpg',
+      recipe: [ { ing: 'milk', qty: 80 }, { ing: 'sugar', qty: 10 }, { ing: 'masala-mix', qty: 1 } ] },
+    { id: 'coffee', name: 'Coffee', category: 'Drinks', price: 30, start: 0, end: 1439, on: true, img: 'cold-coffee.jpg',
+      recipe: [ { ing: 'milk', qty: 80 }, { ing: 'sugar', qty: 10 }, { ing: 'coffee-powder', qty: 5 } ] }
+  ];
+  return { dishes, ingredients, orders: [], consumption: [], nextOrderId: 1001, settings: defaultSettings() };
+}
+
+/* ---------------- state and persistence ---------------- */
+let state = seedState();
+function saveState() {
+  if (!STATE_FILE) return;
+  try {
+    fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+    fs.writeFileSync(STATE_FILE, JSON.stringify(state));
+  } catch (e) { console.error('state save failed', e.message); }
+}
+function loadState() {
+  if (!STATE_FILE) return;
+  try {
+    const raw = fs.readFileSync(STATE_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.dishes) && Array.isArray(parsed.ingredients)) {
+      state = parsed;
+      /* Snapshots written before settings existed get the defaults. */
+      if (!state.settings) state.settings = defaultSettings();
+      if (!state.settings.packing) state.settings.packing = defaultSettings().packing;
+      if (!state.settings.deliveryPerson) state.settings.deliveryPerson = { name: '', whatsapp: '' };
+    }
+  } catch (e) { /* no snapshot yet, seed stands */ }
+}
+loadState();
+
+function dishById(id) { return state.dishes.find(d => d.id === id) || null; }
+function ingById(id) { return state.ingredients.find(i => i.id === id) || null; }
+
+/* ---------------- http plumbing ---------------- */
+function sendJson(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
+  res.end(body);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', c => { data += c; if (data.length > 1e6) req.destroy(); });
+    req.on('end', () => {
+      if (!data) return resolve({});
+      try { resolve(JSON.parse(data)); } catch (e) { reject(new Error('bad json')); }
+    });
+    req.on('error', reject);
+  });
+}
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon' };
+function serveStatic(req, res, pathname) {
+  let rel = pathname === '/' ? '/index.html' : pathname;
+  if (rel === '/kitchen') rel = '/kitchen.html';
+  const file = path.join(PUBLIC, path.normalize(rel));
+  if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('forbidden'); }
+  fs.readFile(file, (err, buf) => {
+    if (err) { res.writeHead(404); return res.end('not found'); }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' });
+    res.end(buf);
+  });
+}
+function staffRole(req) { return ROLES[String(req.headers['x-desi-pin'] || '')] || null; }
+function requireStaff(req, res) {
+  const role = staffRole(req);
+  if (!role) { sendJson(res, 401, { error: 'Staff PIN required' }); return null; }
+  return role;
+}
+
+/* ---------------- guest api ---------------- */
+function publicMenu() {
+  const now = istMinutesNow();
+  return state.dishes.map(d => {
+    const av = availabilityFor(d, now);
+    return {
+      id: d.id, name: d.name, category: d.category, price: d.price, img: d.img || '',
+      windowLabel: fmtTime(d.start) + ' to ' + fmtTime(d.end),
+      available: av.available, state: av.state, availabilityLabel: av.label
+    };
+  });
+}
+
+async function placeOrder(req, res) {
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const c = body.customer || {};
+  const name = String(c.name || '').trim();
+  const phone = String(c.phone || '').replace(/\D/g, '');
+  const address = String(c.address || '').trim();
+  const area = String(c.area || '').trim();
+  if (!name) return sendJson(res, 400, { error: 'Please add your name' });
+  if (phone.length < 10) return sendJson(res, 400, { error: 'Please add a valid mobile number' });
+  if (!address) return sendJson(res, 400, { error: 'Please add your delivery address' });
+  if (!area) return sendJson(res, 400, { error: 'Please add your PG or area name' });
+  const itemsIn = Array.isArray(body.items) ? body.items : [];
+  if (!itemsIn.length) return sendJson(res, 400, { error: 'Your cart is empty' });
+
+  const now = istMinutesNow();
+  const lines = [];
+  let itemsTotal = 0;
+  for (const it of itemsIn) {
+    const dish = dishById(String(it.dishId || ''));
+    const qty = parseInt(it.qty, 10);
+    if (!dish) return sendJson(res, 400, { error: 'One item is no longer on the menu' });
+    if (!Number.isInteger(qty) || qty < 1 || qty > 20) return sendJson(res, 400, { error: 'Please check the quantity for ' + dish.name });
+    const av = availabilityFor(dish, now);
+    if (!av.available) return sendJson(res, 400, { error: dish.name + ' is not available right now. ' + av.label });
+    lines.push({ dishId: dish.id, name: dish.name, price: dish.price, qty, lineTotal: dish.price * qty });
+    itemsTotal += dish.price * qty;
+  }
+
+  const prices = state.settings.packing;
+  const pk = body.packing || { type: 'none' };
+  let packingCharge = 0, packingLabel = PACKING.none.label, plates = 0;
+  if (pk.type === 'polythene') { packingCharge = prices.polythene; packingLabel = PACKING.polythene.label; }
+  else if (pk.type === 'plates') {
+    plates = parseInt(pk.plates, 10);
+    if (!Number.isInteger(plates) || plates < 1 || plates > 10) return sendJson(res, 400, { error: 'Plates can be between 1 and 10' });
+    packingCharge = prices.platesPerPlate * plates;
+    packingLabel = PACKING.plates.label + ' (' + plates + (plates === 1 ? ' plate' : ' plates') + ')';
+  } else if (pk.type !== 'none') return sendJson(res, 400, { error: 'Please choose a packing option' });
+
+  const total = itemsTotal + packingCharge; // delivery charge is Rs 0 in this demo
+  const order = {
+    id: state.nextOrderId++,
+    customer: { name, phone, address, area },
+    items: lines,
+    itemsTotal, packingType: pk.type, plates, packingLabel, packingCharge,
+    deliveryCharge: 0, total,
+    status: 'Placed',
+    placedAt: new Date().toISOString(), placedDate: istDateKey()
+  };
+
+  /* Per dish inventory: deduct each recipe line times quantity and
+     keep a dated consumption record per dish and ingredient. */
+  const today = istDateKey();
+  for (const line of lines) {
+    const dish = dishById(line.dishId);
+    const usage = [];
+    for (const r of dish.recipe) {
+      const used = r.qty * line.qty;
+      const ing = ingById(r.ing);
+      if (ing) ing.stock -= used;
+      usage.push({ ingredient: r.ing, qty: used });
+    }
+    state.consumption.push({ date: today, orderId: order.id, dishId: dish.id, dishName: dish.name, qty: line.qty, usage });
+  }
+  state.orders.push(order);
+  saveState();
+  return sendJson(res, 201, { order });
+}
+
+/* ---------------- whatsapp delivery message ----------------
+ * Click to chat only: the staff screen opens a wa.me link with the
+ * delivery details prefilled. No API, no server side sending. */
+function buildDeliveryMessage(order, outletName) {
+  const lines = [];
+  lines.push(outletName || 'Desi And Delicious');
+  lines.push('New delivery order ' + order.id);
+  lines.push('Customer: ' + order.customer.name);
+  lines.push('Mobile: ' + order.customer.phone);
+  lines.push('PG or area: ' + order.customer.area);
+  lines.push('Address: ' + order.customer.address);
+  lines.push('Items:');
+  for (const i of order.items) lines.push(i.name + ' x ' + i.qty + ' (Rs ' + i.lineTotal + ')');
+  lines.push('Packing: ' + order.packingLabel + ' (Rs ' + order.packingCharge + ')');
+  lines.push('Total: Rs ' + order.total + ', payable on delivery');
+  return lines.join('\n');
+}
+function buildWhatsAppLink(order, settings) {
+  const s = settings || defaultSettings();
+  const text = encodeURIComponent(buildDeliveryMessage(order, s.outletName));
+  const num = String((s.deliveryPerson && s.deliveryPerson.whatsapp) || '').replace(/\D/g, '');
+  if (num.length === 10) return 'https://wa.me/91' + num + '?text=' + text;
+  return 'https://wa.me/?text=' + text;
+}
+
+/* Public view of the settings: what the guest page shows. The
+ * delivery person's number is never exposed here. */
+function publicSettings() {
+  const s = state.settings;
+  return {
+    outletName: s.outletName, tagline: s.tagline, mealsLine: s.mealsLine,
+    locationLine: s.locationLine, deliveryPhones: s.deliveryPhones,
+    packing: { polythene: s.packing.polythene, platesPerPlate: s.packing.platesPerPlate }
+  };
+}
+
+/* Customer order tracking: order number plus the mobile number the
+ * order was placed with. Anything else is a polite not found. */
+function trackOrder(req, res, url) {
+  const id = Number(url.searchParams.get('order'));
+  const phone = String(url.searchParams.get('phone') || '').replace(/\D/g, '').slice(-10);
+  const order = state.orders.find(o => o.id === id);
+  const orderPhone = order ? String(order.customer.phone).replace(/\D/g, '').slice(-10) : '';
+  if (!order || phone.length < 10 || phone !== orderPhone) {
+    return sendJson(res, 404, { error: 'Order not found. Please check the order number and mobile number.' });
+  }
+  return sendJson(res, 200, {
+    order: {
+      id: order.id, status: order.status, items: order.items,
+      packingLabel: order.packingLabel, packingCharge: order.packingCharge,
+      total: order.total, placedAt: order.placedAt
+    }
+  });
+}
+
+/* ---------------- staff api ---------------- */
+function staffOrders(res) {
+  const list = state.orders.slice().reverse().map(o => ({ ...o, whatsappUrl: buildWhatsAppLink(o, state.settings) }));
+  const dp = state.settings.deliveryPerson || { name: '', whatsapp: '' };
+  return sendJson(res, 200, { orders: list, delivery: { name: dp.name || '', whatsapp: dp.whatsapp || '' } });
+}
+function staffDashboard(res) {
+  const today = istDateKey();
+  const todays = state.orders.filter(o => o.placedDate === today);
+  const byStatus = {};
+  for (const s of ORDER_FLOW) byStatus[s] = 0;
+  for (const o of todays) byStatus[o.status] = (byStatus[o.status] || 0) + 1;
+  const salesToday = todays.reduce((sum, o) => sum + o.total, 0);
+  const lowStock = state.ingredients
+    .filter(i => i.stock < i.lowAt)
+    .map(i => ({ id: i.id, name: i.name, stock: i.stock, unit: i.unit, lowAt: i.lowAt }));
+  return sendJson(res, 200, { dateIST: today, ordersToday: todays.length, salesToday, byStatus, lowStock });
+}
+async function staffSaveSettings(req, res) {
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const s = state.settings;
+  const cleanLine = (v, max) => String(v === undefined || v === null ? '' : v).trim().slice(0, max);
+  if (body.outletName !== undefined) {
+    const v = cleanLine(body.outletName, 60);
+    if (!v) return sendJson(res, 400, { error: 'Outlet name cannot be empty' });
+    s.outletName = v;
+  }
+  if (body.tagline !== undefined) s.tagline = cleanLine(body.tagline, 80);
+  if (body.mealsLine !== undefined) s.mealsLine = cleanLine(body.mealsLine, 80);
+  if (body.locationLine !== undefined) s.locationLine = cleanLine(body.locationLine, 80);
+  if (body.deliveryPhones !== undefined) {
+    if (!Array.isArray(body.deliveryPhones)) return sendJson(res, 400, { error: 'Delivery numbers look wrong' });
+    const phones = body.deliveryPhones.map(v => cleanLine(v, 20)).filter(Boolean);
+    if (!phones.length || phones.length > 3) return sendJson(res, 400, { error: 'Please keep at least one delivery number' });
+    s.deliveryPhones = phones;
+  }
+  if (body.packing !== undefined) {
+    const poly = parseInt(body.packing && body.packing.polythene, 10);
+    const per = parseInt(body.packing && body.packing.platesPerPlate, 10);
+    if (!Number.isInteger(poly) || poly < 0 || poly > 1000) return sendJson(res, 400, { error: 'Polythene packing price looks wrong' });
+    if (!Number.isInteger(per) || per < 0 || per > 1000) return sendJson(res, 400, { error: 'Plates packing price looks wrong' });
+    s.packing = { polythene: poly, platesPerPlate: per };
+  }
+  if (body.deliveryPerson !== undefined) {
+    const name = cleanLine(body.deliveryPerson && body.deliveryPerson.name, 60);
+    const num = String((body.deliveryPerson && body.deliveryPerson.whatsapp) || '').replace(/\D/g, '');
+    if (num && num.length !== 10) return sendJson(res, 400, { error: 'Delivery WhatsApp number must be 10 digits' });
+    s.deliveryPerson = { name, whatsapp: num };
+  }
+  saveState();
+  return sendJson(res, 200, { settings: s });
+}
+async function staffSetThreshold(req, res, id) {
+  const ing = ingById(id);
+  if (!ing) return sendJson(res, 404, { error: 'Ingredient not found' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const lowAt = parseInt(body.lowAt, 10);
+  if (!Number.isInteger(lowAt) || lowAt < 0) return sendJson(res, 400, { error: 'Low stock level must be zero or more' });
+  ing.lowAt = lowAt;
+  saveState();
+  return sendJson(res, 200, { ingredient: { ...ing, lowStock: ing.stock < ing.lowAt } });
+}
+async function staffAdvance(req, res, id) {
+  const order = state.orders.find(o => o.id === Number(id));
+  if (!order) return sendJson(res, 404, { error: 'Order not found' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const next = String(body.status || '');
+  const idx = ORDER_FLOW.indexOf(order.status);
+  if (ORDER_FLOW[idx + 1] !== next) return sendJson(res, 400, { error: 'Status can only move one step forward' });
+  order.status = next;
+  saveState();
+  return sendJson(res, 200, { order });
+}
+function staffInventory(res) {
+  const today = istDateKey();
+  const ingredients = state.ingredients.map(i => ({ ...i, lowStock: i.stock < i.lowAt }));
+  const byDish = {};
+  for (const rec of state.consumption) {
+    if (rec.date !== today) continue;
+    if (!byDish[rec.dishId]) byDish[rec.dishId] = { dishId: rec.dishId, dishName: rec.dishName, qty: 0, usage: {} };
+    byDish[rec.dishId].qty += rec.qty;
+    for (const u of rec.usage) byDish[rec.dishId].usage[u.ingredient] = (byDish[rec.dishId].usage[u.ingredient] || 0) + u.qty;
+  }
+  const consumptionToday = Object.values(byDish).map(d => ({
+    dishId: d.dishId, dishName: d.dishName, qty: d.qty,
+    usage: Object.keys(d.usage).map(k => {
+      const ing = ingById(k);
+      return { ingredient: k, name: ing ? ing.name : k, unit: ing ? ing.unit : '', qty: d.usage[k] };
+    })
+  }));
+  return sendJson(res, 200, { ingredients, consumptionToday });
+}
+async function staffAddStock(req, res, id) {
+  const ing = ingById(id);
+  if (!ing) return sendJson(res, 404, { error: 'Ingredient not found' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const qty = parseInt(body.qty, 10);
+  if (!Number.isInteger(qty) || qty <= 0) return sendJson(res, 400, { error: 'Add quantity must be a positive whole number' });
+  ing.stock += qty;
+  saveState();
+  return sendJson(res, 200, { ingredient: { ...ing, lowStock: ing.stock < ing.lowAt } });
+}
+function staffMenu(res) {
+  return sendJson(res, 200, {
+    dishes: state.dishes.map(d => ({ ...d, startHHMM: toHHMM(d.start), endHHMM: toHHMM(d.end) }))
+  });
+}
+async function staffEditDish(req, res, id) {
+  const dish = dishById(id);
+  if (!dish) return sendJson(res, 404, { error: 'Dish not found' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  if (body.start !== undefined) {
+    const s = parseTime(body.start);
+    if (s === null) return sendJson(res, 400, { error: 'Start time looks wrong' });
+    dish.start = s;
+  }
+  if (body.end !== undefined) {
+    const e = parseTime(body.end);
+    if (e === null) return sendJson(res, 400, { error: 'End time looks wrong' });
+    dish.end = e;
+  }
+  if (body.on !== undefined) dish.on = !!body.on;
+  saveState();
+  return sendJson(res, 200, { dish: { ...dish, startHHMM: toHHMM(dish.start), endHHMM: toHHMM(dish.end) } });
+}
+
+/* ---------------- router ---------------- */
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const p = url.pathname;
+  try {
+    if (p === '/api/menu' && req.method === 'GET') {
+      return sendJson(res, 200, { dishes: publicMenu(), nowIST: fmtTime(istMinutesNow()), dateIST: istDateKey() });
+    }
+    if (p === '/api/settings' && req.method === 'GET') return sendJson(res, 200, { settings: publicSettings() });
+    if (p === '/api/track' && req.method === 'GET') return trackOrder(req, res, url);
+    if (p === '/api/orders' && req.method === 'POST') return placeOrder(req, res);
+
+    if (p.startsWith('/api/staff/')) {
+      const role = requireStaff(req, res);
+      if (!role) return;
+      if (p === '/api/staff/session' && req.method === 'GET') return sendJson(res, 200, { role });
+      if (p === '/api/staff/orders' && req.method === 'GET') return staffOrders(res);
+      const adv = /^\/api\/staff\/orders\/(\d+)$/.exec(p);
+      if (adv && req.method === 'PATCH') return staffAdvance(req, res, adv[1]);
+      if (p === '/api/staff/dashboard' && req.method === 'GET') {
+        if (role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can see the dashboard' });
+        return staffDashboard(res);
+      }
+      if (p === '/api/staff/settings' && req.method === 'GET') {
+        if (role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can see settings' });
+        return sendJson(res, 200, { settings: state.settings });
+      }
+      if (p === '/api/staff/settings' && req.method === 'PUT') {
+        if (role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can change settings' });
+        return staffSaveSettings(req, res);
+      }
+      if (p === '/api/staff/inventory' && req.method === 'GET') return staffInventory(res);
+      const add = /^\/api\/staff\/inventory\/([\w-]+)\/add$/.exec(p);
+      if (add && req.method === 'POST') {
+        if (role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can add stock' });
+        return staffAddStock(req, res, add[1]);
+      }
+      const thr = /^\/api\/staff\/inventory\/([\w-]+)\/threshold$/.exec(p);
+      if (thr && req.method === 'PATCH') {
+        if (role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can change stock levels' });
+        return staffSetThreshold(req, res, thr[1]);
+      }
+      if (p === '/api/staff/menu' && req.method === 'GET') return staffMenu(res);
+      const edit = /^\/api\/staff\/dishes\/([\w-]+)$/.exec(p);
+      if (edit && req.method === 'PATCH') {
+        if (role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can change menu timings' });
+        return staffEditDish(req, res, edit[1]);
+      }
+      return sendJson(res, 404, { error: 'Not found' });
+    }
+    if (p.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found' });
+    return serveStatic(req, res, p);
+  } catch (e) {
+    return sendJson(res, 500, { error: 'Something went wrong' });
+  }
+});
+
+if (require.main === module) {
+  server.listen(PORT, () => console.log('Desi And Delicious demo running on port ' + PORT));
+}
+
+module.exports = { availabilityFor, fmtTime, parseTime, istMinutesNow, istDateKey, seedState, PACKING, ORDER_FLOW, defaultSettings, buildDeliveryMessage, buildWhatsAppLink };
