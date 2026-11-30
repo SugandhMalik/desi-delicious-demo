@@ -34,9 +34,9 @@ const ORDER_FLOW = ['Placed', 'Accepted', 'Preparing', 'Out for delivery', 'Deli
 const CUSTOMER_STATUS_LABEL = {
   'Payment pending': 'Waiting for payment',
   'Placed': 'Order placed',
-  'Accepted': 'Restaurant accepted',
-  'Preparing': 'Being prepared',
-  'Out for delivery': 'Picked up by delivery guy',
+  'Accepted': 'Food accepted',
+  'Preparing': 'Cooking',
+  'Out for delivery': 'Picked up',
   'Delivered': 'Delivered'
 };
 const PACKING = {
@@ -414,6 +414,20 @@ async function startOrderPayment(req, res, id) {
   saveState();
   return sendJson(res, 200, { ok: true, orderId: rzpOrder.id, amount: order.total * 100, currency: 'INR', keyId: RAZORPAY_KEY_ID });
 }
+async function demoPayOrder(req, res, id) {
+  const order = state.orders.find(o => o.id === Number(id));
+  if (!order) return sendJson(res, 404, { error: 'Order not found' });
+  const session = customerByToken(req);
+  if (!session || session.phone !== order.customer.phone) return sendJson(res, 401, { error: 'Please login first' });
+  if (razorpayConfigured()) return sendJson(res, 400, { error: 'Online payment is set up on this outlet. Please pay online.' });
+  if (order.paymentStatus === 'paid') return sendJson(res, 400, { error: 'This order is already paid' });
+  order.paymentStatus = 'paid';
+  order.paymentMethod = 'Demo payment';
+  order.status = 'Placed';
+  applyInventory(order);
+  saveState();
+  return sendJson(res, 200, { ok: true, order });
+}
 async function verifyOrderPayment(req, res, id) {
   const order = state.orders.find(o => o.id === Number(id));
   if (!order) return sendJson(res, 404, { error: 'Order not found' });
@@ -501,8 +515,9 @@ async function placeOrder(req, res) {
   const area = String(c.area || (session && session.area) || '').trim();
   if (!name) return sendJson(res, 400, { error: 'Please add your name' });
   if (phone.length < 10) return sendJson(res, 400, { error: 'Please add a valid mobile number' });
-  if (!address) return sendJson(res, 400, { error: 'Please add your delivery address' });
-  if (!area) return sendJson(res, 400, { error: 'Please add your PG or area name' });
+  const pointGiven = typeof body.customer.lat === 'number' && typeof body.customer.lng === 'number';
+  if (!address && !pointGiven) return sendJson(res, 400, { error: 'Please add your delivery address' });
+  if (!area && !pointGiven) return sendJson(res, 400, { error: 'Please add your PG or area name' });
   const itemsIn = Array.isArray(body.items) ? body.items : [];
   if (!itemsIn.length) return sendJson(res, 400, { error: 'Your cart is empty' });
 
@@ -852,6 +867,8 @@ const server = http.createServer(async (req, res) => {
     if (payStart && req.method === 'POST') return startOrderPayment(req, res, payStart[1]);
     const payVerify = /^\/api\/orders\/(\d+)\/pay\/verify$/.exec(p);
     if (payVerify && req.method === 'POST') return verifyOrderPayment(req, res, payVerify[1]);
+    const payDemo = /^\/api\/orders\/(\d+)\/pay\/demo$/.exec(p);
+    if (payDemo && req.method === 'POST') return demoPayOrder(req, res, payDemo[1]);
 
     if (p.startsWith('/api/staff/')) {
       const role = requireStaff(req, res);
