@@ -52,10 +52,14 @@ function saveSession() {
     if (customer) localStorage.setItem('desiCustomer', JSON.stringify(customer));
   } catch (e) { /* private mode: session lasts for this visit */ }
 }
+function paintLocBtn() {
+  $('topLoc').textContent = (customer && customer.area) || 'Law Gate';
+  $('topAddr').textContent = (customer && customer.address) || 'Set your delivery location';
+}
 function showLoggedIn() {
   $('detailsCard').classList.add('hidden');
   $('menuSection').classList.remove('hidden');
-  $('topLoc').textContent = (customer && customer.area) || 'Law Gate';
+  paintLocBtn();
   $('avatarInitial').textContent = customer && customer.name ? customer.name.trim().charAt(0).toUpperCase() : '';
 }
 function showLogin() {
@@ -63,6 +67,7 @@ function showLogin() {
   $('loginBox').classList.remove('hidden');
   $('menuSection').classList.add('hidden');
   $('topLoc').textContent = 'Law Gate';
+  $('topAddr').textContent = 'Set your delivery location';
   $('avatarInitial').textContent = '';
 }
 async function initAuth() {
@@ -344,6 +349,30 @@ function renderHomeBits() {
     strip.innerHTML = '';
     for (const d of picks) strip.appendChild(recoCard(d));
   }
+  renderOrderAgain();
+}
+/* Order again follows the reference home view: the dishes from
+ * this phone's own past orders, offered again as cards. History
+ * entries saved before dish ids were kept simply show nothing. */
+function renderOrderAgain() {
+  const wrap = $('againWrap'), strip = $('againStrip');
+  if (!wrap || !strip) return;
+  const seen = new Set();
+  const picks = [];
+  for (const o of myOrders()) {
+    for (const id of (o.items || [])) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const d = dishes.find(x => x.id === id);
+      if (d) picks.push(d);
+      if (picks.length >= 8) break;
+    }
+    if (picks.length >= 8) break;
+  }
+  if (!picks.length) { wrap.classList.add('hidden'); return; }
+  wrap.classList.remove('hidden');
+  strip.innerHTML = '';
+  for (const d of picks) strip.appendChild(recoCard(d));
 }
 function recoCard(d) {
   const card = document.createElement('article');
@@ -357,6 +386,7 @@ function recoCard(d) {
     : '<div class="stepper small"><button data-dec="' + d.id + '">−</button><span>' + qty + '</span><button data-inc="' + d.id + '">+</button></div>';
   card.innerHTML = top +
     '<div class="reco-name">' + escapeHtml(d.name) + '</div>' +
+    '<div class="reco-meta">' + escapeHtml(d.category) + '</div>' +
     '<div class="reco-foot"><span class="dish-price">' + rs(d.price) + '</span>' + action + '</div>';
   return card;
 }
@@ -423,16 +453,17 @@ $('dishSearch').addEventListener('input', e => {
   searchQuery = e.target.value.trim().toLowerCase();
   renderMenu();
 });
+$('offerCtaBtn').addEventListener('click', () => $('menu').scrollIntoView({ behavior: 'smooth', block: 'start' }));
 $('recoPrev').addEventListener('click', () => $('recoStrip').scrollBy({ left: -320, behavior: 'smooth' }));
 $('recoNext').addEventListener('click', () => $('recoStrip').scrollBy({ left: 320, behavior: 'smooth' }));
 $('avatarBtn').addEventListener('click', () => $('detailsCard').scrollIntoView({ behavior: 'smooth' }));
 function myOrders() {
   try { return JSON.parse(localStorage.getItem('desiMyOrders') || '[]'); } catch (e) { return []; }
 }
-function saveMyOrder(id, total) {
+function saveMyOrder(id, total, dishIds) {
   try {
     const list = myOrders().filter(o => String(o.id) !== String(id));
-    list.unshift({ id, total, at: Date.now() });
+    list.unshift({ id, total, at: Date.now(), items: Array.isArray(dishIds) ? dishIds : [] });
     localStorage.setItem('desiMyOrders', JSON.stringify(list.slice(0, 20)));
   } catch (e) { /* private mode */ }
 }
@@ -610,7 +641,7 @@ function loadRazorpay() {
 }
 function finishPaidOrder(order, paidText) {
   pendingOrder = null;
-  saveMyOrder(order.id, order.total);
+  saveMyOrder(order.id, order.total, (order.items || []).map(i => i.dishId));
   cart.clear();
   updateCartBar();
   renderMenu();
@@ -864,12 +895,14 @@ function paintTrackMap() {
   const route = el.querySelector('.track-route');
   if (route) {
     route.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-    const line = route.querySelector('line');
+    const pl = route.querySelector('polyline');
     if (hasHome) {
-      line.setAttribute('x1', rx - (cx - W / 2)); line.setAttribute('y1', ry - (cy - H / 2));
-      line.setAttribute('x2', wX(hLng, w) - (cx - W / 2)); line.setAttribute('y2', wY(hLat, w) - (cy - H / 2));
-      line.style.display = '';
-    } else { line.style.display = 'none'; }
+      pl.setAttribute('points', (rx - (cx - W / 2)) + ',' + (ry - (cy - H / 2)) + ' ' + (wX(hLng, w) - (cx - W / 2)) + ',' + (wY(hLat, w) - (cy - H / 2)));
+      pl.style.display = '';
+      el._proj = { w, cx, cy, W, H };
+      el._routeKey = rLat.toFixed(5) + ',' + rLng.toFixed(5) + '>' + hLat.toFixed(5) + ',' + hLng.toFixed(5);
+      fetchRoadRoute(el, rLat, rLng, hLat, hLng);
+    } else { pl.style.display = 'none'; }
   }
   const tiles = el.querySelector('.track-tiles');
   let html = '';
@@ -893,6 +926,42 @@ function paintTrackMap() {
     homePin.style.top = (wY(hLat, w) - (cy - H / 2)) + 'px';
   }
 }
+/* Ask the server for the road path between the rider and the
+ * customer, then redraw the way along the roads and refine the
+ * time left and distance with the road answer. A stale answer
+ * (the track already re-rendered) is dropped by the key check. */
+function fetchRoadRoute(el, fLat, fLng, tLat, tLng) {
+  const key = fLat.toFixed(5) + ',' + fLng.toFixed(5) + '>' + tLat.toFixed(5) + ',' + tLng.toFixed(5);
+  fetch('/api/route?from_lat=' + fLat + '&from_lng=' + fLng + '&to_lat=' + tLat + '&to_lng=' + tLng)
+    .then(r => r.json())
+    .then(data => {
+      if (!document.body.contains(el) || el._routeKey !== key || !el._proj || !data.points || data.points.length < 2) return;
+      const p = el._proj;
+      const pts = data.points.map(pt => (wX(pt[1], p.w) - (p.cx - p.W / 2)) + ',' + (wY(pt[0], p.w) - (p.cy - p.H / 2))).join(' ');
+      const pl = el.querySelector('.track-route polyline');
+      if (!pl) return;
+      pl.setAttribute('points', pts);
+      if (!data.fallback) {
+        pl.removeAttribute('stroke-dasharray');
+        const etaEl = $('riderEta'), distEl = $('riderDist');
+        if (data.durationSeconds && etaEl) {
+          const mins = Math.round(data.durationSeconds / 60);
+          etaEl.textContent = data.durationSeconds <= 90 ? 'Arriving now' : 'About ' + Math.max(1, mins) + (mins === 1 ? ' min' : ' mins') + ' left';
+        }
+        if (data.distanceMeters && distEl) distEl.textContent = fmtDistance(data.distanceMeters);
+      }
+    })
+    .catch(() => {});
+}
+/* The reference tracking header: a simple Pick up to Delivery
+ * progress under the stage banner while the order travels. */
+function tripProgress(o) {
+  if (o.status !== 'Out for delivery' && o.status !== 'Delivered') return '';
+  const done = o.status === 'Delivered';
+  return '<div class="trip-progress"><div class="tp-step on"><span class="tp-dot"></span><span class="tp-label">Pick up</span></div>' +
+    '<div class="tp-line on"></div>' +
+    '<div class="tp-step' + (done ? ' on' : '') + '"><span class="tp-dot"></span><span class="tp-label">Delivery</span></div></div>';
+}
 function riderBlock(o) {
   if (o.status !== 'Out for delivery' || !o.rider) return '';
   const r = o.rider;
@@ -912,7 +981,7 @@ function riderBlock(o) {
     ? '<div class="track-map" id="trackMap" data-rlat="' + r.lat + '" data-rlng="' + r.lng + '"' +
       (hasHome ? ' data-hlat="' + o.point.lat + '" data-hlng="' + o.point.lng + '"' : '') +
       '><div class="track-tiles"></div>' +
-      '<svg class="track-route"><line stroke="#c9a24b" stroke-width="3.5" stroke-dasharray="8 6" stroke-linecap="round" opacity="0.95"/></svg>' +
+      '<svg class="track-route"><polyline points="" stroke-dasharray="8 6" opacity="0.95"/></svg>' +
       '<div class="track-pin rider-pin"><span class="scooty-badge">' + SCOOTY_SVG + '</span><span class="pin-label">Delivery partner</span></div>' +
       (hasHome ? '<div class="track-pin home-pin"><span class="pin-dot gold"></span><span class="pin-label">You</span></div>' : '') +
       '</div>'
@@ -921,8 +990,8 @@ function riderBlock(o) {
     '<div class="rider-sheet">' +
     '<div class="rider-sheet-top"><span class="rider-avatar">D</span><span class="rider-head"><span class="rider-title">Order on the way</span>' +
     '<span class="rider-stage">' + stageLine + '</span></span></div>' +
-    (eta ? '<p class="rider-eta">' + eta + '</p>' : '') +
-    (dist ? '<p class="rider-dist">' + dist + '</p>' : '<p>Live location is on. Distance needs your saved location point.</p>') +
+    (eta ? '<p class="rider-eta" id="riderEta">' + eta + '</p>' : '') +
+    (dist ? '<p class="rider-dist" id="riderDist">' + dist + '</p>' : '<p>Live location is on. Distance needs your saved location point.</p>') +
     '<p class="rider-updated">Location updated ' + agoLabel(r.updatedAt) + '. This page refreshes on its own.</p>' +
     '</div></div>';
 }
@@ -931,7 +1000,7 @@ function renderTrack(o) {
     '<div class="line-row"><span>' + escapeHtml(i.name) + ' <small>× ' + i.qty + '</small></span><span>' + rs(i.lineTotal) + '</span></div>').join('');
   $('trackResult').innerHTML =
     '<div class="track-status-line">Order #' + o.id + '</div>' +
-    stageBanner(o) + riderBlock(o) + lines +
+    stageBanner(o) + tripProgress(o) + riderBlock(o) + lines +
     '<div class="line-row"><span>' + escapeHtml(o.packingLabel) + '</span><span>' + rs(o.packingCharge) + '</span></div>' +
     '<div class="line-row bill-total"><span>Total</span><span>' + rs(o.total) + '</span></div>' +
     '<button class="btn-ghost" id="trackRefreshBtn" type="button">Refresh status</button>';

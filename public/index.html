@@ -19,7 +19,7 @@
   <img class="topbar-logo" src="/assets/emblem.png" alt="Desi And Delicious logo">
   <div class="topbar-name">
     <span class="topbar-title">DESI &amp; DELICIOUS</span>
-    <button class="topbar-loc" id="topLocBtn" type="button" aria-label="Set your delivery location"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z" fill="#D9A441"/></svg><span id="topLoc">Law Gate</span></button>
+    <button class="topbar-loc" id="topLocBtn" type="button" aria-label="Set your delivery location"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z" fill="#D9A441"/></svg><span class="loc-lines"><span class="loc-area" id="topLoc">Law Gate</span><span class="loc-addr" id="topAddr">Set your delivery location</span></span><span class="loc-chev">&#9662;</span></button>
   </div>
   <button class="btn-myorders" id="myOrdersBtn" type="button">My Orders</button>
   <button class="avatar-circle" id="avatarBtn" type="button" aria-label="Your delivery details"><span id="avatarInitial"></span></button>
@@ -65,10 +65,24 @@
         <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z" fill="#A9BFAF"/></svg>
         <input id="dishSearch" type="search" placeholder="Search &quot;comfort food&quot;" autocomplete="off">
       </div>
+      <div class="offer-banner" id="offerBanner">
+        <div class="offer-text">
+          <p class="offer-kicker">Desi &amp; Delicious</p>
+          <p class="offer-title">Fresh, pure veg and hot, straight to your door</p>
+          <button class="offer-cta" id="offerCtaBtn" type="button">Order now</button>
+        </div>
+        <img class="offer-img" src="/assets/dishes/chole-bhature.jpg" alt="">
+      </div>
+      <div class="reco-wrap hidden" id="againWrap">
+        <div class="reco-head">
+          <h2 class="reco-title">Order again</h2>
+        </div>
+        <div class="reco-strip" id="againStrip"></div>
+      </div>
       <div class="cat-circles" id="catCircles"></div>
       <div class="reco-wrap" id="recoWrap">
         <div class="reco-head">
-          <h2 class="reco-title">Recommendations</h2>
+          <h2 class="reco-title">Recommended for you</h2>
           <div class="reco-arrows">
             <button class="reco-arrow" id="recoPrev" type="button" aria-label="Scroll recommendations back">&#8249;</button>
             <button class="reco-arrow" id="recoNext" type="button" aria-label="Scroll recommendations forward">&#8250;</button>
