@@ -222,7 +222,7 @@ function renderMenu() {
     win.textContent = 'Served ' + list[0].windowLabel;
     host.appendChild(win);
     const grid = document.createElement('div');
-    grid.className = 'dish-grid';
+    grid.className = 'dish-list';
     for (const d of list) grid.appendChild(dishCard(d));
     host.appendChild(grid);
   }
@@ -280,25 +280,30 @@ function recoCard(d) {
     '<div class="reco-foot"><span class="dish-price">' + rs(d.price) + '</span>' + action + '</div>';
   return card;
 }
+/* Dish rows follow the PerfectManus Demo presentation: a round
+ * photo on the left, name, serving window and price in the
+ * middle, and a green ADD or stepper on the right. A dish outside
+ * its hours keeps its photo dimmed and shows when it opens. */
 function dishCard(d) {
   const card = document.createElement('article');
-  card.className = 'dish-card' + (d.available ? '' : ' locked');
+  card.className = 'dish-row' + (d.available ? '' : ' locked');
   const top = d.img
-    ? '<img class="dish-photo" src="/assets/dishes/' + d.img + '" alt="' + escapeHtml(d.name) + '">'
-    : '<div class="dish-tile">' + escapeHtml(d.name.charAt(0)) + '</div>';
+    ? '<img class="dish-round" src="/assets/dishes/' + d.img + '" alt="' + escapeHtml(d.name) + '" loading="lazy">'
+    : '<div class="dish-round dish-tile-round">' + escapeHtml(d.name.charAt(0)) + '</div>';
   const qty = cart.get(d.id) || 0;
   let action;
-  if (!d.available) action = '<button class="btn-add" disabled>Opens later</button>';
-  else if (qty === 0) action = '<button class="btn-add" data-add="' + d.id + '">Add</button>';
+  if (!d.available) action = '<span class="off-tag">Opens later</span>';
+  else if (qty === 0) action = '<button class="btn-add" data-add="' + d.id + '">ADD</button>';
   else action = '<div class="stepper"><button data-dec="' + d.id + '">−</button><span>' + qty + '</span><button data-inc="' + d.id + '">+</button></div>';
   card.innerHTML =
     top +
-    '<div class="dish-body">' +
+    '<div class="dish-info">' +
       '<div class="dish-name"><span class="vegdot"><span></span></span>' + escapeHtml(d.name) + '</div>' +
       '<div class="dish-window">' + d.windowLabel + '</div>' +
       '<div class="avail ' + (d.available ? 'open' : 'locked') + '">' + d.availabilityLabel + '</div>' +
-      '<div class="dish-foot"><span class="dish-price">' + rs(d.price) + '</span>' + action + '</div>' +
-    '</div>';
+      '<div class="dish-price">' + rs(d.price) + '</div>' +
+    '</div>' +
+    '<div class="dish-action">' + action + '</div>';
   return card;
 }
 document.addEventListener('click', e => {
