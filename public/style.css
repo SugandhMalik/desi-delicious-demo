@@ -593,3 +593,14 @@ input:focus, textarea:focus { outline: none; border-color: rgba(231, 200, 127, 0
 .tp-step.on .tp-label { color: var(--cream); font-weight: 700; }
 .tp-line { flex: 1; height: 3px; border-radius: 999px; background: rgba(255,255,255,0.15); margin-top: 5px; }
 .tp-line.on { background: #35d465; }
+
+/* Dish detail sheet, opened by tapping a dish */
+[data-dish] { cursor: pointer; }
+.dish-hero { width: 100%; height: 210px; object-fit: cover; border-radius: 14px; display: block; }
+.dish-tile-hero { display: flex; align-items: center; justify-content: center; font-family: "Fraunces", Georgia, serif; font-size: 64px; color: var(--gold); background: #14351f; }
+.sheet-name { font-size: 21px; margin-top: 12px; }
+.sheet-price { font-size: 19px; font-weight: 800; color: var(--cream); margin-top: 6px; }
+.inside-label { margin: 14px 0 3px; font-size: 11px; font-weight: 800; letter-spacing: 0.13em; text-transform: uppercase; color: var(--gold-light); }
+.inside-text { margin: 0; font-size: 14px; line-height: 1.5; color: rgba(247,240,223,0.85); }
+.sheet-action { margin-top: 16px; display: flex; align-items: center; gap: 12px; }
+.sheet-total { font-weight: 800; color: var(--gold-light); }

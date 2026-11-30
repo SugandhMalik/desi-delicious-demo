@@ -378,14 +378,14 @@ function recoCard(d) {
   const card = document.createElement('article');
   card.className = 'reco-card';
   const top = d.img
-    ? '<img class="reco-photo" src="/assets/dishes/' + d.img + '" alt="' + escapeHtml(d.name) + '">'
-    : '<div class="reco-photo reco-tile">' + escapeHtml(d.name.charAt(0)) + '</div>';
+    ? '<img class="reco-photo" data-dish="' + d.id + '" src="/assets/dishes/' + d.img + '" alt="' + escapeHtml(d.name) + '">'
+    : '<div class="reco-photo reco-tile" data-dish="' + d.id + '">' + escapeHtml(d.name.charAt(0)) + '</div>';
   const qty = cart.get(d.id) || 0;
   const action = qty === 0
     ? '<button class="btn-add small" data-add="' + d.id + '">ADD</button>'
     : '<div class="stepper small"><button data-dec="' + d.id + '">−</button><span>' + qty + '</span><button data-inc="' + d.id + '">+</button></div>';
   card.innerHTML = top +
-    '<div class="reco-name">' + escapeHtml(d.name) + '</div>' +
+    '<div class="reco-name" data-dish="' + d.id + '">' + escapeHtml(d.name) + '</div>' +
     '<div class="reco-meta">' + escapeHtml(d.category) + '</div>' +
     '<div class="reco-foot"><span class="dish-price">' + rs(d.price) + '</span>' + action + '</div>';
   return card;
@@ -398,8 +398,8 @@ function dishCard(d) {
   const card = document.createElement('article');
   card.className = 'dish-row' + (d.available ? '' : ' locked');
   const top = d.img
-    ? '<img class="dish-round" src="/assets/dishes/' + d.img + '" alt="' + escapeHtml(d.name) + '" loading="lazy">'
-    : '<div class="dish-round dish-tile-round">' + escapeHtml(d.name.charAt(0)) + '</div>';
+    ? '<img class="dish-round" data-dish="' + d.id + '" src="/assets/dishes/' + d.img + '" alt="' + escapeHtml(d.name) + '" loading="lazy">'
+    : '<div class="dish-round dish-tile-round" data-dish="' + d.id + '">' + escapeHtml(d.name.charAt(0)) + '</div>';
   const qty = cart.get(d.id) || 0;
   let action;
   if (!d.available) action = '<span class="off-tag">Opens later</span>';
@@ -407,7 +407,7 @@ function dishCard(d) {
   else action = '<div class="stepper"><button data-dec="' + d.id + '">−</button><span>' + qty + '</span><button data-inc="' + d.id + '">+</button></div>';
   card.innerHTML =
     top +
-    '<div class="dish-info">' +
+    '<div class="dish-info" data-dish="' + d.id + '">' +
       '<div class="dish-name"><span class="vegdot"><span></span></span>' + escapeHtml(d.name) + '</div>' +
       '<div class="dish-window">' + d.windowLabel + '</div>' +
       '<div class="avail ' + (d.available ? 'open' : 'locked') + '">' + d.availabilityLabel + '</div>' +
@@ -416,6 +416,49 @@ function dishCard(d) {
     '<div class="dish-action">' + action + '</div>';
   return card;
 }
+/* Dish detail sheet. The pattern comes from a reference reel Sam
+ * shared: tap a dish and it opens up with its photo, price, serving
+ * window and what is inside, with the quantity and add control on
+ * the same sheet. Only facts the app already holds are shown. */
+let dishSheetId = null;
+function openDish(id) {
+  const d = dishes.find(x => x.id === id);
+  if (!d) return;
+  dishSheetId = id;
+  renderDishSheet();
+  $('dishModal').classList.remove('hidden');
+}
+function renderDishSheet() {
+  if (!dishSheetId) return;
+  const d = dishes.find(x => x.id === dishSheetId);
+  if (!d) return;
+  const qty = cart.get(d.id) || 0;
+  let action;
+  if (!d.available) action = '<span class="off-tag">Opens later</span>';
+  else if (qty === 0) action = '<button class="btn-add" data-add="' + d.id + '">ADD · ' + rs(d.price) + '</button>';
+  else action = '<div class="stepper"><button data-dec="' + d.id + '">−</button><span>' + qty + '</span><button data-inc="' + d.id + '">+</button></div><span class="sheet-total">' + rs(d.price * qty) + '</span>';
+  const hero = d.img
+    ? '<img class="dish-hero" src="/assets/dishes/' + d.img + '" alt="' + escapeHtml(d.name) + '">'
+    : '<div class="dish-hero dish-tile-hero">' + escapeHtml(d.name.charAt(0)) + '</div>';
+  $('dishSheetBody').innerHTML =
+    hero +
+    '<div class="dish-name sheet-name"><span class="vegdot"><span></span></span>' + escapeHtml(d.name) + '</div>' +
+    '<div class="dish-window">' + escapeHtml(d.category) + ' · ' + d.windowLabel + '</div>' +
+    '<div class="avail ' + (d.available ? 'open' : 'locked') + '">' + d.availabilityLabel + '</div>' +
+    '<div class="sheet-price">' + rs(d.price) + '</div>' +
+    (d.inside && d.inside.length ? '<p class="inside-label">What is inside</p><p class="inside-text">' + d.inside.map(escapeHtml).join(', ') + '</p>' : '') +
+    '<div class="sheet-action">' + action + '</div>';
+}
+function refreshDishSheetIfOpen() {
+  if (dishSheetId && !$('dishModal').classList.contains('hidden')) renderDishSheet();
+}
+function closeDishSheet() {
+  $('dishModal').classList.add('hidden');
+  dishSheetId = null;
+}
+$('dishCloseBtn').addEventListener('click', closeDishSheet);
+$('dishModal').addEventListener('click', e => { if (e.target === $('dishModal')) closeDishSheet(); });
+
 document.addEventListener('click', e => {
   const add = e.target.closest('[data-add]');
   const inc = e.target.closest('[data-inc]');
@@ -423,6 +466,7 @@ document.addEventListener('click', e => {
   const reco = e.target.closest('[data-reco]');
   const catBtn = e.target.closest('[data-cat]');
   const trackBtn = e.target.closest('[data-track-order]');
+  const dishTap = e.target.closest('[data-dish]');
   if (add) { cart.set(add.dataset.add, 1); renderMenu(); refreshCheckoutIfOpen(); }
   if (inc) { cart.set(inc.dataset.inc, Math.min(20, (cart.get(inc.dataset.inc) || 0) + 1)); renderMenu(); refreshCheckoutIfOpen(); }
   if (dec) {
@@ -430,6 +474,8 @@ document.addEventListener('click', e => {
     if (q <= 0) cart.delete(dec.dataset.dec); else cart.set(dec.dataset.dec, q);
     renderMenu(); refreshCheckoutIfOpen();
   }
+  if (add || inc || dec) refreshDishSheetIfOpen();
+  if (dishTap && !add && !inc && !dec) openDish(dishTap.dataset.dish);
   if (reco) {
     cart.set(reco.dataset.reco, (cart.get(reco.dataset.reco) || 0) + 1);
     renderMenu();
