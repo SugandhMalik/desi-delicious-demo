@@ -302,6 +302,24 @@ input:focus, textarea:focus { outline: none; border-color: rgba(231, 200, 127, 0
 #trackResult .btn-ghost { margin-top: 13px; }
 
 /* Delivery details location row and the live rider block */
+/* Map pin picker: tiles drag under a fixed centre pin. */
+.map-picker { margin-top: 10px; }
+.map-stage {
+  position: relative; height: 250px; border-radius: 16px; overflow: hidden;
+  border: 1px solid rgba(231, 200, 127, 0.3); background: #0d261f;
+  touch-action: none; cursor: grab;
+}
+.map-stage:active { cursor: grabbing; }
+.map-tiles { position: absolute; inset: 0; will-change: transform; }
+.map-tiles img { position: absolute; width: 256px; height: 256px; user-select: none; -webkit-user-drag: none; }
+.map-pin { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); pointer-events: none; z-index: 3; filter: drop-shadow(0 6px 8px rgba(0,0,0,0.45)); }
+.map-zoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 4; }
+.map-zoom button {
+  width: 34px; height: 34px; border-radius: 10px; border: 1px solid rgba(12, 35, 26, 0.25);
+  background: rgba(248, 241, 222, 0.95); color: #0C231A; font-size: 19px; font-weight: 800; cursor: pointer; font-family: inherit;
+}
+.map-credit { position: absolute; left: 8px; bottom: 6px; z-index: 4; font-size: 10px; color: rgba(12, 35, 26, 0.75); background: rgba(248, 241, 222, 0.75); padding: 1px 6px; border-radius: 6px; }
+.map-hint { font-size: 13px; color: var(--sage); line-height: 1.5; margin: 9px 0 2px; }
 .loc-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 11px 0 5px; }
 .loc-status { font-size: 13px; line-height: 1.5; color: var(--sage); flex: 1; min-width: 180px; }
 .rider-box {
@@ -371,7 +389,7 @@ input:focus, textarea:focus { outline: none; border-color: rgba(231, 200, 127, 0
   font-family: "Fraunces", Georgia, serif; font-weight: 750; font-size: 15px;
   letter-spacing: 0.2px; color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.topbar-loc { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--gold-light); font-weight: 600; }
+.topbar-loc { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--gold-light); font-weight: 600; background: none; border: none; padding: 0; cursor: pointer; font-family: inherit; text-align: left; }
 .btn-myorders {
   flex: none; background: transparent; color: var(--gold-light);
   border: 1.5px solid var(--gold); border-radius: 999px;

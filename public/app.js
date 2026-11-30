@@ -50,25 +50,14 @@ function saveSession() {
   } catch (e) { /* private mode: session lasts for this visit */ }
 }
 function showLoggedIn() {
-  $('loginBox').classList.add('hidden');
-  $('detailsSaved').classList.remove('hidden');
+  $('detailsCard').classList.add('hidden');
   $('menuSection').classList.remove('hidden');
   $('topLoc').textContent = (customer && customer.area) || 'Law Gate';
   $('avatarInitial').textContent = customer && customer.name ? customer.name.trim().charAt(0).toUpperCase() : '';
-  $('deliverToText').innerHTML =
-    'Delivering to <strong>' + escapeHtml(customer.name) + '</strong>' +
-    (customer.area ? ', ' + escapeHtml(customer.area) : '') +
-    (customer.address ? '<br>' + escapeHtml(customer.address) : '') +
-    '<br>Mobile: ' + escapeHtml(customer.phone) +
-    (hasLoc(customer) ? '<br>Live tracking point: saved on this phone' : '<br>Live tracking point: not saved yet');
-  $('locStatusSaved').textContent = hasLoc(customer)
-    ? 'Your rider can be followed live to this point.'
-    : 'Optional. Save your location to follow your rider live.';
-  if (customer.phone) $('tPhone').value = customer.phone;
 }
 function showLogin() {
+  $('detailsCard').classList.remove('hidden');
   $('loginBox').classList.remove('hidden');
-  $('detailsSaved').classList.add('hidden');
   $('menuSection').classList.add('hidden');
   $('topLoc').textContent = 'Law Gate';
   $('avatarInitial').textContent = '';
@@ -144,29 +133,40 @@ $('verifyOtpBtn').addEventListener('click', async () => {
   }
 });
 
-/* ---------- saved profile ---------- */
-$('editDetailsBtn').addEventListener('click', () => {
-  $('fName').value = customer.name || '';
-  $('fArea').value = customer.area || '';
-  $('fAddress').value = customer.address || '';
-  $('detailsError').textContent = '';
-  $('profileEdit').classList.toggle('hidden');
-});
-$('saveDetailsBtn').addEventListener('click', async () => {
-  const name = $('fName').value.trim();
-  const area = $('fArea').value.trim();
-  const address = $('fAddress').value.trim();
-  if (!name) { $('detailsError').textContent = 'Please add your name.'; return; }
+/* ---------- location, from the top bar ----------
+ * There is no delivery details card on the home page. The
+ * location lives behind the location line at the top, and the
+ * checkout asks for it again when an order is placed. */
+function openLocModal() {
+  if (!customer) return;
+  $('locName').value = customer.name || '';
+  $('locArea').value = customer.area || '';
+  $('locAddress').value = customer.address || '';
+  $('locError').textContent = '';
+  $('mapPicker').classList.add('hidden');
+  $('locLiveStatus').textContent = hasLoc(customer)
+    ? 'Live tracking point: saved on this phone.'
+    : 'No location point saved yet.';
+  $('locModal').classList.remove('hidden');
+}
+$('topLocBtn').addEventListener('click', openLocModal);
+$('avatarBtn').addEventListener('click', openLocModal);
+$('locCloseBtn').addEventListener('click', () => $('locModal').classList.add('hidden'));
+$('locSaveBtn').addEventListener('click', async () => {
+  const name = $('locName').value.trim();
+  const area = $('locArea').value.trim();
+  const address = $('locAddress').value.trim();
+  if (!name) { $('locError').textContent = 'Please add your name.'; return; }
   try {
     const res = await fetch('/api/auth/profile', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken }, body: JSON.stringify({ name, area, address }) });
     const data = await res.json();
-    if (!res.ok) { $('detailsError').textContent = data.error || 'Could not save.'; return; }
+    if (!res.ok) { $('locError').textContent = data.error || 'Could not save.'; return; }
     customer = { ...customer, ...data.customer };
     saveSession();
-    $('profileEdit').classList.add('hidden');
     showLoggedIn();
+    $('locModal').classList.add('hidden');
   } catch (e) {
-    $('detailsError').textContent = 'Could not reach the outlet. Please try again.';
+    $('locError').textContent = 'Could not reach the outlet. Please try again.';
   }
 });
 
@@ -187,19 +187,94 @@ function captureLocation(statusEl, after) {
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
   );
 }
-$('locBtnSaved').addEventListener('click', () => captureLocation($('locStatusSaved'), loc => {
+$('locLiveBtn').addEventListener('click', () => captureLocation($('locLiveStatus'), loc => {
   customer = { ...customer, lat: loc.lat, lng: loc.lng };
   saveSession();
-  showLoggedIn();
 }));
 $('coLocBtn').addEventListener('click', () => captureLocation($('coLocStatus')));
+
+/* ---------- map pin picker ----------
+ * A lightweight OpenStreetMap tile map with the pin fixed at the
+ * centre. The customer drags the map under the pin and saves; the
+ * point lands in the same lat and lng the live location uses, so
+ * rider tracking works from a map point exactly like a GPS point. */
+const MAP_DEFAULT = { lat: 31.2550, lng: 75.7050 };
+let mapZ = 17;
+let mapCenter = null;
+let mapDrag = null;
+function mapWorld() { return 256 * Math.pow(2, mapZ); }
+function lngToX(lng) { return (lng + 180) / 360 * mapWorld(); }
+function latToY(lat) {
+  const s = Math.sin(lat * Math.PI / 180);
+  return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * mapWorld();
+}
+function xToLng(x) { return x / mapWorld() * 360 - 180; }
+function yToLat(y) {
+  const n = Math.PI - 2 * Math.PI * y / mapWorld();
+  return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+}
+function renderMap() {
+  if (!mapCenter) return;
+  const stage = $('mapStage');
+  const W = stage.clientWidth, H = stage.clientHeight;
+  if (!W || !H) return;
+  const cx = lngToX(mapCenter.lng), cy = latToY(mapCenter.lat);
+  const tiles = $('mapTiles');
+  tiles.style.transform = '';
+  let html = '';
+  const x0 = Math.floor((cx - W / 2) / 256), x1 = Math.floor((cx + W / 2) / 256);
+  const y0 = Math.floor((cy - H / 2) / 256), y1 = Math.floor((cy + H / 2) / 256);
+  const maxT = Math.pow(2, mapZ);
+  for (let tx = x0; tx <= x1; tx++) {
+    for (let ty = y0; ty <= y1; ty++) {
+      if (ty < 0 || ty >= maxT) continue;
+      const wrapped = ((tx % maxT) + maxT) % maxT;
+      html += '<img alt="" draggable="false" src="/api/tiles/' + mapZ + '/' + wrapped + '/' + ty + '.png" style="left:' + (tx * 256 - (cx - W / 2)) + 'px; top:' + (ty * 256 - (cy - H / 2)) + 'px">';
+    }
+  }
+  tiles.innerHTML = html;
+}
+function openMap() {
+  mapCenter = hasLoc(customer) ? { lat: customer.lat, lng: customer.lng }
+    : (pendingLoc ? { lat: pendingLoc.lat, lng: pendingLoc.lng } : { lat: MAP_DEFAULT.lat, lng: MAP_DEFAULT.lng });
+  $('mapPicker').classList.remove('hidden');
+  requestAnimationFrame(renderMap);
+}
+$('mapOpenBtn').addEventListener('click', openMap);
+$('mapCancelBtn').addEventListener('click', () => $('mapPicker').classList.add('hidden'));
+$('mapZoomIn').addEventListener('click', () => { if (mapZ < 19) { mapZ++; renderMap(); } });
+$('mapZoomOut').addEventListener('click', () => { if (mapZ > 15) { mapZ--; renderMap(); } });
+$('mapSaveBtn').addEventListener('click', () => {
+  if (!mapCenter) return;
+  pendingLoc = { lat: Math.round(mapCenter.lat * 1e6) / 1e6, lng: Math.round(mapCenter.lng * 1e6) / 1e6 };
+  customer = { ...customer, lat: pendingLoc.lat, lng: pendingLoc.lng };
+  saveSession();
+  $('mapPicker').classList.add('hidden');
+  $('locLiveStatus').textContent = 'Location point saved from the map. You can follow your rider live once your order leaves.';
+  $('mapStatus').textContent = '';
+});
+const mapStageEl = $('mapStage');
+mapStageEl.addEventListener('pointerdown', e => {
+  mapDrag = { x: e.clientX, y: e.clientY };
+  mapStageEl.setPointerCapture(e.pointerId);
+});
+mapStageEl.addEventListener('pointermove', e => {
+  if (!mapDrag) return;
+  $('mapTiles').style.transform = 'translate(' + (e.clientX - mapDrag.x) + 'px,' + (e.clientY - mapDrag.y) + 'px)';
+});
+mapStageEl.addEventListener('pointerup', e => {
+  if (!mapDrag || !mapCenter) { mapDrag = null; return; }
+  const dx = e.clientX - mapDrag.x, dy = e.clientY - mapDrag.y;
+  mapDrag = null;
+  mapCenter = { lat: yToLat(latToY(mapCenter.lat) - dy), lng: xToLng(lngToX(mapCenter.lng) - dx) };
+  renderMap();
+});
 
 /* ---------- menu ---------- */
 async function loadMenu() {
   const res = await fetch('/api/menu');
   const data = await res.json();
   dishes = data.dishes;
-  $('nowTime').textContent = 'Current time: ' + data.nowIST + '.';
   renderMenu();
 }
 function renderMenu() {
@@ -334,10 +409,7 @@ document.addEventListener('click', e => {
   }
   if (trackBtn) {
     $('ordersModal').classList.add('hidden');
-    $('tOrder').value = trackBtn.dataset.trackOrder;
-    if (customer && customer.phone) $('tPhone').value = customer.phone;
-    $('trackCard').scrollIntoView({ behavior: 'smooth' });
-    trackOrder();
+    openTrack(trackBtn.dataset.trackOrder);
   }
 });
 
@@ -562,10 +634,7 @@ $('placeOrderBtn').addEventListener('click', async () => {
 $('successDoneBtn').addEventListener('click', () => $('successModal').classList.add('hidden'));
 $('successTrackBtn').addEventListener('click', () => {
   $('successModal').classList.add('hidden');
-  if (lastOrderId) $('tOrder').value = lastOrderId;
-  if (customer && customer.phone) $('tPhone').value = customer.phone;
-  $('trackCard').scrollIntoView({ behavior: 'smooth' });
-  trackOrder();
+  if (lastOrderId) openTrack(lastOrderId);
 });
 
 /* ---------- outlet settings ---------- */
@@ -591,16 +660,27 @@ const TRACK_LABEL = {
   'Placed': 'Order placed', 'Accepted': 'Restaurant accepted', 'Preparing': 'Being prepared',
   'Out for delivery': 'Picked up by delivery guy', 'Delivered': 'Delivered'
 };
+/* Tracking opens from My Orders or the order success screen.
+ * The phone is already logged in, so there is no order number
+ * form. currentTrack remembers which order the refresh button
+ * and the live timer are following. */
+let currentTrack = null;
+function openTrack(orderId) {
+  if (!orderId || !customer || !customer.phone) return;
+  currentTrack = { id: String(orderId), phone: customer.phone };
+  $('trackCard').classList.remove('hidden');
+  $('trackCard').scrollIntoView({ behavior: 'smooth' });
+  trackOrder();
+}
 async function trackOrder(silent) {
-  const id = $('tOrder').value.trim();
-  const phone = $('tPhone').value.replace(/\D/g, '');
+  if (!currentTrack) return;
+  const id = currentTrack.id;
+  const phone = String(currentTrack.phone).replace(/\D/g, '');
   if (!silent) {
     $('trackError').textContent = '';
     $('trackResult').classList.add('hidden');
     if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
   }
-  if (!id) { if (!silent) $('trackError').textContent = 'Please add your order number.'; return; }
-  if (phone.length < 10) { if (!silent) $('trackError').textContent = 'Please add the mobile number used for the order.'; return; }
   try {
     const res = await fetch('/api/track?order=' + encodeURIComponent(id) + '&phone=' + encodeURIComponent(phone));
     const data = await res.json();
@@ -610,13 +690,14 @@ async function trackOrder(silent) {
     if (!silent) $('trackError').textContent = 'Could not reach the outlet. Please try again.';
   }
 }
-/* While the order is out for delivery the track view refreshes
- * itself, so the rider's distance stays live without the customer
- * tapping anything. The timer stops on any other status. */
+/* The track view is a live timing update: while the order is
+ * still moving it refreshes itself every 12 seconds, so the
+ * status and the rider's distance stay current without the
+ * customer tapping anything. The timer stops once delivered. */
 let trackTimer = null;
 function manageTrackTimer(status) {
   if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
-  if (status === 'Out for delivery') {
+  if (status !== 'Delivered') {
     trackTimer = setInterval(() => { trackOrder(true); }, 12000);
   }
 }
@@ -664,9 +745,8 @@ function renderTrack(o) {
   $('trackRefreshBtn').addEventListener('click', () => trackOrder());
   manageTrackTimer(o.status);
 }
-$('trackBtn').addEventListener('click', () => trackOrder());
 
 initAuth().catch(() => showLogin());
 loadSettings().catch(() => {});
-loadMenu().catch(() => { $('nowTime').textContent = 'Menu could not load. Please refresh.'; });
+loadMenu().catch(() => {});
 setInterval(() => loadMenu().catch(() => {}), 60000);

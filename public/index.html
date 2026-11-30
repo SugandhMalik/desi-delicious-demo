@@ -19,7 +19,7 @@
   <img class="topbar-logo" src="/assets/emblem.png" alt="Desi And Delicious logo">
   <div class="topbar-name">
     <span class="topbar-title">DESI &amp; DELICIOUS</span>
-    <span class="topbar-loc"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z" fill="#D9A441"/></svg><span id="topLoc">Law Gate</span></span>
+    <button class="topbar-loc" id="topLocBtn" type="button" aria-label="Set your delivery location"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z" fill="#D9A441"/></svg><span id="topLoc">Law Gate</span></button>
   </div>
   <button class="btn-myorders" id="myOrdersBtn" type="button">My Orders</button>
   <button class="avatar-circle" id="avatarBtn" type="button" aria-label="Your delivery details"><span id="avatarInitial"></span></button>
@@ -57,29 +57,6 @@
         <button class="btn-ghost" id="resendOtpBtn" type="button">Send a new code</button>
       </div>
     </div>
-    <div id="detailsSaved" class="hidden">
-      <p class="section-kicker">Delivery details</p>
-      <h2>Where should we deliver?</h2>
-      <p class="deliver-to" id="deliverToText"></p>
-      <div class="loc-row">
-        <button class="btn-ghost" id="locBtnSaved" type="button">Update live location</button>
-        <span class="loc-status" id="locStatusSaved"></span>
-      </div>
-      <div id="profileEdit" class="hidden">
-        <label>Your name
-          <input id="fName" type="text" autocomplete="name" placeholder="Full name">
-        </label>
-        <label>PG or area
-          <input id="fArea" type="text" placeholder="Example: Sunrise PG, Law Gate">
-        </label>
-        <label>Delivery address
-          <textarea id="fAddress" rows="2" placeholder="Room number, building and landmark"></textarea>
-        </label>
-        <p class="form-error" id="detailsError"></p>
-        <button class="btn-gold" id="saveDetailsBtn" type="button">Save details</button>
-      </div>
-      <button class="btn-ghost" id="editDetailsBtn" type="button">Edit details</button>
-    </div>
   </section>
 
   <div id="menuSection" class="hidden">
@@ -100,26 +77,13 @@
         <div class="reco-strip" id="recoStrip"></div>
       </div>
     </div>
-    <div class="menu-intro">
-      <p class="section-kicker">Today at Desi And Delicious</p>
-      <h2 class="menu-heading">Fresh, pure veg and made to order</h2>
-      <p class="clock-line">Every dish follows its serving hours. A dish outside its hours stays visible and opens again at its time. <span id="nowTime"></span></p>
-    </div>
     <div id="menu"></div>
   </div>
 
-  <section class="card track-card" id="trackCard">
+  <section class="card track-card hidden" id="trackCard">
     <p class="section-kicker">Live order tracking</p>
-    <h2>Follow your order</h2>
-    <p class="section-intro">Use your order number and the mobile number from your order.</p>
-    <label>Order number
-      <input id="tOrder" type="tel" inputmode="numeric" placeholder="Example: 1001">
-    </label>
-    <label>Mobile number
-      <input id="tPhone" type="tel" placeholder="10 digit mobile number">
-    </label>
+    <h2>Your order</h2>
     <p class="form-error" id="trackError"></p>
-    <button class="btn-gold" id="trackBtn" type="button">Track my order</button>
     <div id="trackResult" class="hidden"></div>
   </section>
   <p class="foot-note">A PerfectManus ordering experience.</p>
@@ -186,6 +150,50 @@
       <button class="btn-ghost small" id="closeOrdersBtn" type="button">Close</button>
     </div>
     <div id="myOrdersList"></div>
+  </div>
+</div>
+
+<div id="locModal" class="modal hidden">
+  <div class="modal-sheet">
+    <div class="modal-head">
+      <h2>Your location</h2>
+      <button class="btn-ghost small" id="locCloseBtn" type="button">Close</button>
+    </div>
+    <label>Your name
+      <input id="locName" type="text" autocomplete="name" placeholder="Full name">
+    </label>
+    <label>PG or area
+      <input id="locArea" type="text" placeholder="Example: Sunrise PG, Law Gate">
+    </label>
+    <label>Delivery address
+      <textarea id="locAddress" rows="2" placeholder="Room number, building and landmark"></textarea>
+    </label>
+    <div class="loc-row">
+      <button class="btn-ghost" id="locLiveBtn" type="button">Use live location</button>
+      <button class="btn-ghost" id="mapOpenBtn" type="button">Set on map</button>
+      <span class="loc-status" id="locLiveStatus"></span>
+    </div>
+    <div id="mapPicker" class="map-picker hidden">
+      <div class="map-stage" id="mapStage">
+        <div class="map-tiles" id="mapTiles"></div>
+        <div class="map-pin" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="38" height="38"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z" fill="#C9A35C" stroke="#0C231A" stroke-width="1.2"/><circle cx="12" cy="9" r="3.2" fill="#0C231A"/></svg>
+        </div>
+        <div class="map-zoom">
+          <button id="mapZoomIn" type="button" aria-label="Zoom in">+</button>
+          <button id="mapZoomOut" type="button" aria-label="Zoom out">−</button>
+        </div>
+        <span class="map-credit">© OpenStreetMap contributors</span>
+      </div>
+      <p class="map-hint">Move the map so the pin sits on your gate or building, then save the point.</p>
+      <div class="loc-row">
+        <button class="btn-gold" id="mapSaveBtn" type="button">Save this point</button>
+        <button class="btn-ghost" id="mapCancelBtn" type="button">Cancel</button>
+        <span class="loc-status" id="mapStatus"></span>
+      </div>
+    </div>
+    <p class="form-error" id="locError"></p>
+    <button class="btn-gold" id="locSaveBtn" type="button">Save</button>
   </div>
 </div>
 
