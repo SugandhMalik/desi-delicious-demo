@@ -531,7 +531,7 @@ async function placeOrder(req, res) {
     if (!Number.isInteger(qty) || qty < 1 || qty > 20) return sendJson(res, 400, { error: 'Please check the quantity for ' + dish.name });
     const av = availabilityFor(dish, now);
     if (!av.available) return sendJson(res, 400, { error: dish.name + ' is not available right now. ' + av.label });
-    lines.push({ dishId: dish.id, name: dish.name, price: dish.price, qty, lineTotal: dish.price * qty });
+    lines.push({ dishId: dish.id, name: dish.name, price: dish.price, qty, lineTotal: dish.price * qty, category: dish.category, packing: 'normal' });
     itemsTotal += dish.price * qty;
   }
 
@@ -546,7 +546,24 @@ async function placeOrder(req, res) {
     if (!Number.isInteger(plates) || plates < 1 || plates > 10) return sendJson(res, 400, { error: 'Plates can be between 1 and 10' });
     packingCharge = prices.platesPerPlate * plates;
     packingLabel = PACKING.plates.label + ' (' + plates + (plates === 1 ? ' plate' : ' plates') + ')';
+  } else if (pk.type === 'peritem') {
+    /* Packing is chosen per item: normal packing and delivery is
+     * charged once per order, and each item the customer marks for
+     * plates packing adds the per plate price. Drinks cannot be
+     * packed, so they never take a plates charge. */
+    const wanted = new Set((Array.isArray(pk.platesItems) ? pk.platesItems : []).map(String));
+    let platesItems = 0;
+    for (const ln of lines) {
+      if (ln.category === 'Drinks') { ln.packing = 'none'; continue; }
+      ln.packing = wanted.has(ln.dishId) ? 'plates' : 'normal';
+      if (ln.packing === 'plates') platesItems++;
+    }
+    plates = platesItems;
+    packingCharge = prices.normalDelivery + prices.platesPerPlate * platesItems;
+    packingLabel = PACKING.normal.label + (platesItems ? ' + Plates packing for ' + platesItems + (platesItems === 1 ? ' item' : ' items') : '');
   } else if (pk.type !== 'none') return sendJson(res, 400, { error: 'Please choose a packing option' });
+  if (pk.type === 'platespack' || pk.type === 'plates') for (const ln of lines) ln.packing = 'plates';
+  if (pk.type === 'none') for (const ln of lines) ln.packing = 'none';
 
   /* Optional delivery point for live rider tracking. The order
    * works fully without it; with it, the track page can show the
