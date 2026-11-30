@@ -7,6 +7,8 @@
  * the dish time windows in IST. */
 const CATEGORY_ORDER = ['South Indian', 'Evening Thali', 'All Day', 'Breads', 'Drinks'];
 let dishes = [];
+let activeCategory = 'All';
+let searchQuery = '';
 const cart = new Map(); // dishId -> qty
 let customer = null;
 let authToken = null;
@@ -51,6 +53,8 @@ function showLoggedIn() {
   $('loginBox').classList.add('hidden');
   $('detailsSaved').classList.remove('hidden');
   $('menuSection').classList.remove('hidden');
+  $('topLoc').textContent = (customer && customer.area) || 'Law Gate';
+  $('avatarInitial').textContent = customer && customer.name ? customer.name.trim().charAt(0).toUpperCase() : '';
   $('deliverToText').innerHTML =
     'Delivering to <strong>' + escapeHtml(customer.name) + '</strong>' +
     (customer.area ? ', ' + escapeHtml(customer.area) : '') +
@@ -66,6 +70,8 @@ function showLogin() {
   $('loginBox').classList.remove('hidden');
   $('detailsSaved').classList.add('hidden');
   $('menuSection').classList.add('hidden');
+  $('topLoc').textContent = 'Law Gate';
+  $('avatarInitial').textContent = '';
 }
 async function initAuth() {
   if (!authToken) { showLogin(); return; }
@@ -199,9 +205,14 @@ async function loadMenu() {
 function renderMenu() {
   const host = $('menu');
   host.innerHTML = '';
+  const searching = searchQuery.length > 0;
+  let shown = 0;
   for (const cat of CATEGORY_ORDER) {
-    const list = dishes.filter(d => d.category === cat);
+    if (!searching && activeCategory !== 'All' && cat !== activeCategory) continue;
+    let list = dishes.filter(d => d.category === cat);
+    if (searching) list = list.filter(d => d.name.toLowerCase().includes(searchQuery));
     if (!list.length) continue;
+    shown += list.length;
     const title = document.createElement('h2');
     title.className = 'cat-title';
     title.textContent = cat;
@@ -215,7 +226,59 @@ function renderMenu() {
     for (const d of list) grid.appendChild(dishCard(d));
     host.appendChild(grid);
   }
+  if (searching && !shown) {
+    const none = document.createElement('p');
+    none.className = 'cat-window';
+    none.textContent = 'No dish matches your search. Try another name.';
+    host.appendChild(none);
+  }
+  renderHomeBits();
   updateCartBar();
+}
+/* Home tools from Sam's reference layout: category circles and a
+ * Recommendations strip above the menu. Circles filter the menu
+ * to one category; the strip carries orderable favourites with
+ * the same Add and stepper behaviour as the menu cards. */
+function renderHomeBits() {
+  const circles = $('catCircles');
+  if (circles) {
+    const cats = ['All', ...CATEGORY_ORDER];
+    circles.innerHTML = cats.map(cat => {
+      const rep = cat === 'All' ? null : dishes.find(d => d.category === cat && d.img);
+      const bg = cat === 'All'
+        ? '<img src="/assets/emblem.png" alt="">'
+        : rep ? '<img src="/assets/dishes/' + rep.img + '" alt="">' : '<span>' + escapeHtml(cat.charAt(0)) + '</span>';
+      const label = cat === 'South Indian' ? 'South Indian' : cat === 'Evening Thali' ? 'Evening Thali' : cat;
+      return '<button class="cat-circle' + (!searchQuery && activeCategory === cat ? ' active' : '') + '" data-cat="' + escapeHtml(cat) + '" type="button">' +
+        '<span class="cat-circle-img">' + bg + '</span><span class="cat-circle-label">' + escapeHtml(label) + '</span></button>';
+    }).join('');
+  }
+  const wrap = $('recoWrap');
+  const strip = $('recoStrip');
+  if (wrap && strip) {
+    if (searchQuery) { wrap.classList.add('hidden'); return; }
+    const rank = d => d.id === 'masala-dosa' ? 0 : d.id === 'desi-ghee-thali' ? 1 : d.id === 'gulab-jamun' ? 2 : 3;
+    const picks = dishes.filter(d => d.available).sort((a, b) => rank(a) - rank(b)).slice(0, 8);
+    if (!picks.length) { wrap.classList.add('hidden'); return; }
+    wrap.classList.remove('hidden');
+    strip.innerHTML = '';
+    for (const d of picks) strip.appendChild(recoCard(d));
+  }
+}
+function recoCard(d) {
+  const card = document.createElement('article');
+  card.className = 'reco-card';
+  const top = d.img
+    ? '<img class="reco-photo" src="/assets/dishes/' + d.img + '" alt="' + escapeHtml(d.name) + '">'
+    : '<div class="reco-photo reco-tile">' + escapeHtml(d.name.charAt(0)) + '</div>';
+  const qty = cart.get(d.id) || 0;
+  const action = qty === 0
+    ? '<button class="btn-add small" data-add="' + d.id + '">ADD</button>'
+    : '<div class="stepper small"><button data-dec="' + d.id + '">−</button><span>' + qty + '</span><button data-inc="' + d.id + '">+</button></div>';
+  card.innerHTML = top +
+    '<div class="reco-name">' + escapeHtml(d.name) + '</div>' +
+    '<div class="reco-foot"><span class="dish-price">' + rs(d.price) + '</span>' + action + '</div>';
+  return card;
 }
 function dishCard(d) {
   const card = document.createElement('article');
@@ -243,6 +306,8 @@ document.addEventListener('click', e => {
   const inc = e.target.closest('[data-inc]');
   const dec = e.target.closest('[data-dec]');
   const reco = e.target.closest('[data-reco]');
+  const catBtn = e.target.closest('[data-cat]');
+  const trackBtn = e.target.closest('[data-track-order]');
   if (add) { cart.set(add.dataset.add, 1); renderMenu(); }
   if (inc) { cart.set(inc.dataset.inc, Math.min(20, (cart.get(inc.dataset.inc) || 0) + 1)); renderMenu(); }
   if (dec) {
@@ -255,7 +320,53 @@ document.addEventListener('click', e => {
     renderMenu();
     renderCheckout();
   }
+  if (catBtn) {
+    activeCategory = catBtn.dataset.cat;
+    searchQuery = '';
+    const s = $('dishSearch'); if (s) s.value = '';
+    renderMenu();
+    $('menu').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  if (trackBtn) {
+    $('ordersModal').classList.add('hidden');
+    $('tOrder').value = trackBtn.dataset.trackOrder;
+    if (customer && customer.phone) $('tPhone').value = customer.phone;
+    $('trackCard').scrollIntoView({ behavior: 'smooth' });
+    trackOrder();
+  }
 });
+
+/* ---------- home tools: search, reco arrows, my orders ---------- */
+$('dishSearch').addEventListener('input', e => {
+  searchQuery = e.target.value.trim().toLowerCase();
+  renderMenu();
+});
+$('recoPrev').addEventListener('click', () => $('recoStrip').scrollBy({ left: -320, behavior: 'smooth' }));
+$('recoNext').addEventListener('click', () => $('recoStrip').scrollBy({ left: 320, behavior: 'smooth' }));
+$('avatarBtn').addEventListener('click', () => $('detailsCard').scrollIntoView({ behavior: 'smooth' }));
+function myOrders() {
+  try { return JSON.parse(localStorage.getItem('desiMyOrders') || '[]'); } catch (e) { return []; }
+}
+function saveMyOrder(id, total) {
+  try {
+    const list = myOrders().filter(o => String(o.id) !== String(id));
+    list.unshift({ id, total, at: Date.now() });
+    localStorage.setItem('desiMyOrders', JSON.stringify(list.slice(0, 20)));
+  } catch (e) { /* private mode */ }
+}
+function openMyOrders() {
+  const list = myOrders();
+  $('myOrdersList').innerHTML = list.length
+    ? list.map(o => {
+        const when = new Date(o.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+        return '<div class="line-row my-order-row"><span>Order ' + escapeHtml(String(o.id)) + ' <small>' + when + '</small></span>' +
+          '<span>' + rs(o.total) + '</span><button class="btn-ghost small" data-track-order="' + escapeHtml(String(o.id)) + '" type="button">Track</button></div>';
+      }).join('')
+    : '<p class="section-intro">No orders yet on this phone. Your orders will appear here once you place one.</p>';
+  $('ordersModal').classList.remove('hidden');
+}
+$('myOrdersBtn').addEventListener('click', openMyOrders);
+$('closeOrdersBtn').addEventListener('click', () => $('ordersModal').classList.add('hidden'));
 
 /* ---------- cart and checkout ---------- */
 function cartEntries() {
@@ -385,6 +496,7 @@ async function startPayment(order) {
         const v = await vRes.json();
         if (!vRes.ok) { $('orderError').textContent = v.error || 'Payment could not be verified.'; return; }
         pendingOrder = null;
+        saveMyOrder(order.id, order.total);
         cart.clear();
         updateCartBar();
         renderMenu();

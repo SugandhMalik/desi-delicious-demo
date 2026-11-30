@@ -330,7 +330,7 @@ input:focus, textarea:focus { outline: none; border-color: rgba(231, 200, 127, 0
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
   transition: opacity 0.6s ease;
 }
-.splash-video { width: min(94vw, 620px); height: auto; display: block; }
+.splash-video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .splash-done { opacity: 0; pointer-events: none; }
 .splash-emblem { animation: splashIn 1.1s cubic-bezier(0.2, 0.9, 0.25, 1.2) both; filter: drop-shadow(0 22px 44px rgba(0,0,0,0.5)); }
 .splash-name {
@@ -355,3 +355,102 @@ input:focus, textarea:focus { outline: none; border-color: rgba(231, 200, 127, 0
 }
 .reco-row { align-items: center; }
 .reco-row .btn-ghost { flex: none; }
+
+/* ---------- top bar and home tools (Sam's reference layout) ---------- */
+.topbar {
+  position: sticky; top: 0; z-index: 60;
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 12px;
+  background: rgba(7, 23, 16, 0.96);
+  border-bottom: 1px solid var(--line-soft);
+  backdrop-filter: blur(6px);
+}
+.topbar-logo { width: 46px; height: 46px; border-radius: 50%; object-fit: cover; flex: none; }
+.topbar-name { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.topbar-title {
+  font-family: "Fraunces", Georgia, serif; font-weight: 750; font-size: 15px;
+  letter-spacing: 0.2px; color: var(--cream); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.topbar-loc { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--gold-light); font-weight: 600; }
+.btn-myorders {
+  flex: none; background: transparent; color: var(--gold-light);
+  border: 1.5px solid var(--gold); border-radius: 999px;
+  padding: 6px 11px; font-family: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer;
+}
+.avatar-circle {
+  flex: none; width: 38px; height: 38px; border-radius: 50%;
+  background: var(--cream); color: var(--ink); border: none; cursor: pointer;
+  font-family: inherit; font-size: 16px; font-weight: 800;
+  display: flex; align-items: center; justify-content: center;
+}
+.brand-strip { text-align: center; padding: 14px 16px 4px; }
+.brand-strip .hero-eyebrow { margin: 0 0 2px; }
+.brand-strip .tagline { margin: 0; font-size: 21px; }
+.brand-strip .brand-meals { margin: 2px 0 0; }
+.brand-strip .delivery-line { margin: 4px 0 0; }
+.home-tools { margin: 6px 0 4px; }
+.search-bar {
+  display: flex; align-items: center; gap: 9px;
+  background: var(--forest-850); border: 1px solid var(--line-soft);
+  border-radius: 14px; padding: 12px 14px;
+}
+.search-bar input {
+  flex: 1; background: transparent; border: none; outline: none;
+  color: var(--cream); font-family: inherit; font-size: 15px; min-width: 0;
+}
+.search-bar input::placeholder { color: var(--sage-dark); }
+.cat-circles {
+  display: flex; gap: 14px; overflow-x: auto; padding: 16px 2px 6px;
+  scrollbar-width: none;
+}
+.cat-circles::-webkit-scrollbar { display: none; }
+.cat-circle {
+  flex: none; width: 68px; background: none; border: none; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0;
+  font-family: inherit;
+}
+.cat-circle-img {
+  width: 60px; height: 60px; border-radius: 50%; overflow: hidden;
+  border: 2px solid var(--line-soft); background: var(--surface);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--gold-light); font-family: "Fraunces", Georgia, serif; font-size: 22px; font-weight: 750;
+}
+.cat-circle-img img { width: 100%; height: 100%; object-fit: cover; }
+.cat-circle.active .cat-circle-img { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(201, 163, 92, 0.35); }
+.cat-circle-label { font-size: 11.5px; font-weight: 700; color: var(--cream-soft); text-align: center; line-height: 1.25; }
+.cat-circle.active .cat-circle-label { color: var(--gold-light); }
+.reco-wrap { margin-top: 10px; }
+.reco-head { display: flex; align-items: center; justify-content: space-between; }
+.reco-title { font-family: "Fraunces", Georgia, serif; font-size: 21px; font-weight: 650; color: var(--cream); margin: 0; }
+.reco-arrows { display: flex; gap: 6px; }
+.reco-arrow {
+  width: 30px; height: 30px; border-radius: 50%; cursor: pointer;
+  background: var(--surface); color: var(--cream); border: 1px solid var(--line-soft);
+  font-size: 19px; line-height: 1; font-family: inherit;
+  display: flex; align-items: center; justify-content: center;
+}
+.reco-strip {
+  display: flex; gap: 12px; overflow-x: auto; padding: 12px 2px 6px;
+  scroll-snap-type: x mandatory; scrollbar-width: none;
+}
+.reco-strip::-webkit-scrollbar { display: none; }
+.reco-card {
+  flex: none; width: 138px; scroll-snap-align: start;
+  background: var(--surface); border: 1px solid var(--line-soft); border-radius: 16px;
+  padding: 8px; display: flex; flex-direction: column; gap: 7px;
+}
+.reco-photo { width: 100%; height: 76px; object-fit: cover; border-radius: 11px; }
+.reco-tile {
+  display: flex; align-items: center; justify-content: center;
+  background: var(--surface-soft); color: var(--gold-light);
+  font-family: "Fraunces", Georgia, serif; font-size: 26px; font-weight: 750;
+}
+.reco-name {
+  font-size: 12.5px; font-weight: 700; color: var(--cream); line-height: 1.3;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 32px;
+}
+.reco-foot { display: flex; align-items: center; justify-content: space-between; margin-top: auto; }
+.btn-add.small { padding: 5px 11px; font-size: 12px; }
+.stepper.small { transform: scale(0.88); transform-origin: right center; }
+.my-order-row { align-items: center; gap: 8px; }
+.my-order-row .btn-ghost { flex: none; }
