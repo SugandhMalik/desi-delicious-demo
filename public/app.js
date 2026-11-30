@@ -29,8 +29,8 @@ function escapeHtml(s) {
 
 /* ---------- splash ----------
  * The outlet's own animated logo, slowed down, plays on open.
- * It hands over to the login when it ends, when the guest taps,
- * or after six seconds at the latest, so nobody is kept waiting. */
+ * It hands over to the login after three seconds, or sooner
+ * when the guest taps, so nobody is kept waiting. */
 function hideSplash() {
   const sp = $('splash');
   if (!sp || sp.classList.contains('splash-done')) return;
@@ -40,7 +40,7 @@ function hideSplash() {
 const splashVideo = $('splashVideo');
 if (splashVideo) splashVideo.addEventListener('ended', hideSplash);
 $('splash').addEventListener('click', hideSplash);
-setTimeout(hideSplash, 6000);
+setTimeout(hideSplash, 3000);
 
 /* ---------- login by OTP, no logout ---------- */
 function saveSession() {
@@ -483,12 +483,22 @@ function recommendations() {
 function renderCheckout() {
   const host = $('checkoutLines');
   host.innerHTML = '';
-  for (const e of cartEntries()) {
-    const row = document.createElement('div');
-    row.className = 'line-row';
-    row.innerHTML = '<span>' + escapeHtml(e.dish.name) + ' <small>× ' + e.qty + '</small></span><span>' + rs(e.dish.price * e.qty) + '</span>';
-    host.appendChild(row);
-  }
+  const stage = document.createElement('div');
+  stage.className = 'plates-stage';
+  cartEntries().forEach((e, i) => {
+    const unit = document.createElement('div');
+    unit.className = 'plate-unit';
+    unit.style.animationDelay = (i * 0.13) + 's';
+    const face = e.dish.img
+      ? '<img src="/assets/dishes/' + e.dish.img + '" alt="">'
+      : '<span class="plate-initial">' + escapeHtml(e.dish.name.charAt(0)) + '</span>';
+    unit.innerHTML = '<div class="plate">' + face +
+      (e.qty > 1 ? '<span class="plate-qty">× ' + e.qty + '</span>' : '') + '</div>' +
+      '<div class="plate-name">' + escapeHtml(e.dish.name) + '</div>' +
+      '<div class="plate-price">' + rs(e.dish.price * e.qty) + '</div>';
+    stage.appendChild(unit);
+  });
+  host.appendChild(stage);
   const recos = recommendations();
   if (recos.length) {
     $('recoBox').innerHTML = '<h3 class="packing-title">Goes well with your order</h3>' +
