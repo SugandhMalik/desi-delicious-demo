@@ -497,7 +497,10 @@ function publicMenu() {
     return {
       id: d.id, name: d.name, category: d.category, price: d.price, img: d.img || '',
       windowLabel: fmtTime(d.start) + ' to ' + fmtTime(d.end),
-      available: av.available, state: av.state, availabilityLabel: av.label
+      available: av.available, state: av.state, availabilityLabel: av.label,
+      /* What is inside the dish, from its own kitchen recipe. Names
+       * only: the gram figures are stock amounts, not plate contents. */
+      inside: (d.recipe || []).map(r => { const ing = ingById(r.ing); return ing ? ing.name : r.ing; })
     };
   });
 }
