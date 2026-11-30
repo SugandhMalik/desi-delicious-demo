@@ -9,7 +9,7 @@ let pin = sessionStorage.getItem('desiPin') || '';
 let role = '';
 const $ = id => document.getElementById(id);
 const rs = n => 'Rs ' + n;
-const FLOW = ['Placed', 'Preparing', 'Out for delivery', 'Delivered'];
+const FLOW = ['Placed', 'Accepted', 'Preparing', 'Out for delivery', 'Delivered'];
 const ROLE_TABS = {
   kitchen: [ ['orders', 'Orders'], ['inventory', 'Inventory'] ],
   owner: [ ['dashboard', 'Dashboard'], ['orders', 'Orders'], ['inventory', 'Inventory'], ['menu', 'Menu timings'], ['settings', 'Settings'] ]
@@ -87,7 +87,7 @@ function showTab(name) {
 /* ---------- dashboard (owner) ---------- */
 async function loadDashboard() {
   const data = await api('/api/staff/dashboard');
-  const waiting = (data.byStatus['Placed'] || 0) + (data.byStatus['Preparing'] || 0) + (data.byStatus['Out for delivery'] || 0);
+  const waiting = (data.byStatus['Placed'] || 0) + (data.byStatus['Accepted'] || 0) + (data.byStatus['Preparing'] || 0) + (data.byStatus['Out for delivery'] || 0);
   $('statGrid').innerHTML =
     '<div class="stat-card"><span class="stat-num">' + data.ordersToday + '</span><span class="stat-label">Orders today</span></div>' +
     '<div class="stat-card"><span class="stat-num">' + rs(data.salesToday) + '</span><span class="stat-label">Sales today</span></div>' +
@@ -167,7 +167,10 @@ function orderCard(o) {
   const el = document.createElement('div');
   el.className = 'order-card';
   const idx = FLOW.indexOf(o.status);
-  const next = FLOW[idx + 1];
+  const next = o.paymentStatus === 'pending' ? null : FLOW[idx + 1];
+  const payLine = o.paymentStatus === 'pending'
+    ? '<div class="order-meta">Payment: waiting for the customer to pay online</div>'
+    : o.paymentStatus === 'paid' ? '<div class="order-meta">Payment: paid online</div>' : '';
   const items = o.items.map(i =>
     '<div><span>' + escapeHtml(i.name) + ' × ' + i.qty + '</span><span>' + rs(i.lineTotal) + '</span></div>').join('');
   const waBtn = o.status !== 'Delivered'
@@ -180,7 +183,7 @@ function orderCard(o) {
     '<div class="order-customer"><strong>' + escapeHtml(o.customer.name) + '</strong> &#8226; ' + escapeHtml(o.customer.phone) +
     '<br>' + escapeHtml(o.customer.area) + '<br>' + escapeHtml(o.customer.address) + '</div>' +
     '<div class="order-items">' + items + '</div>' +
-    '<div class="order-meta">Packing: ' + escapeHtml(o.packingLabel) + ' (' + rs(o.packingCharge) + ')<br>Delivery: Free</div>' +
+    '<div class="order-meta">Packing: ' + escapeHtml(o.packingLabel) + ' (' + rs(o.packingCharge) + ')</div>' + payLine +
     '<div class="order-total"><span>Total ' + rs(o.total) + '</span>' +
     (next ? '<button class="btn-gold" data-advance="' + o.id + '" data-next="' + next + '">Advance to ' + next + '</button>' : '<span></span>') +
     '</div>' +

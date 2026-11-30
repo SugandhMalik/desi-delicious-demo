@@ -10,6 +10,11 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<div id="splash" class="splash" aria-hidden="true">
+  <video id="splashVideo" class="splash-video" autoplay muted playsinline preload="auto" poster="/assets/logo-poster.jpg">
+    <source src="/assets/logo-splash.mp4" type="video/mp4">
+  </video>
+</div>
 <header class="hero">
   <div class="hero-inner">
     <div class="emblem" aria-hidden="true">
@@ -55,34 +60,50 @@
 
 <main class="wrap">
   <section class="card" id="detailsCard">
-    <p class="section-kicker">Delivery details</p>
-    <h2>Where should we deliver?</h2>
-    <p class="section-intro">Save your details once. Your next order will be ready in a few taps.</p>
-    <div id="detailsForm">
-      <label>Your name
-        <input id="fName" type="text" autocomplete="name" placeholder="Full name">
-      </label>
-      <label>Mobile number
-        <input id="fPhone" type="tel" autocomplete="tel" placeholder="10 digit mobile number">
-      </label>
-      <label>PG or area
-        <input id="fArea" type="text" placeholder="Example: Sunrise PG, Law Gate">
-      </label>
-      <label>Delivery address
-        <textarea id="fAddress" rows="2" placeholder="Room number, building and landmark"></textarea>
-      </label>
-      <div class="loc-row">
-        <button class="btn-ghost" id="locBtn" type="button">Add live delivery location</button>
-        <span class="loc-status" id="locStatus">Optional. Save your location to follow your rider live after your order leaves.</span>
+    <div id="loginBox">
+      <p class="section-kicker">Home delivery</p>
+      <h2>Login to order</h2>
+      <p class="section-intro">Enter your mobile number. We will send a one time code on WhatsApp. Your phone stays logged in after that, no need to login again.</p>
+      <div id="otpStep1">
+        <label>Mobile number
+          <input id="loginPhone" type="tel" autocomplete="tel" placeholder="10 digit mobile number">
+        </label>
+        <p class="form-error" id="loginError"></p>
+        <button class="btn-gold" id="sendOtpBtn" type="button">Send my code</button>
       </div>
-      <p class="form-error" id="detailsError"></p>
-      <button class="btn-gold" id="saveDetailsBtn" type="button">Save details and view menu</button>
+      <div id="otpStep2" class="hidden">
+        <label>Your one time code
+          <input id="otpCode" type="tel" inputmode="numeric" placeholder="6 digit code">
+        </label>
+        <label id="nameRow" class="hidden">Your name
+          <input id="loginName" type="text" autocomplete="name" placeholder="Full name">
+        </label>
+        <p class="demo-code hidden" id="demoCodeNote"></p>
+        <p class="form-error" id="otpError"></p>
+        <button class="btn-gold" id="verifyOtpBtn" type="button">Verify and login</button>
+        <button class="btn-ghost" id="resendOtpBtn" type="button">Send a new code</button>
+      </div>
     </div>
     <div id="detailsSaved" class="hidden">
+      <p class="section-kicker">Delivery details</p>
+      <h2>Where should we deliver?</h2>
       <p class="deliver-to" id="deliverToText"></p>
       <div class="loc-row">
         <button class="btn-ghost" id="locBtnSaved" type="button">Update live location</button>
         <span class="loc-status" id="locStatusSaved"></span>
+      </div>
+      <div id="profileEdit" class="hidden">
+        <label>Your name
+          <input id="fName" type="text" autocomplete="name" placeholder="Full name">
+        </label>
+        <label>PG or area
+          <input id="fArea" type="text" placeholder="Example: Sunrise PG, Law Gate">
+        </label>
+        <label>Delivery address
+          <textarea id="fAddress" rows="2" placeholder="Room number, building and landmark"></textarea>
+        </label>
+        <p class="form-error" id="detailsError"></p>
+        <button class="btn-gold" id="saveDetailsBtn" type="button">Save details</button>
       </div>
       <button class="btn-ghost" id="editDetailsBtn" type="button">Edit details</button>
     </div>
@@ -103,14 +124,15 @@
     <div id="trackResult" class="hidden"></div>
   </section>
 
-  <div class="menu-intro">
-    <p class="section-kicker">Today at Desi And Delicious</p>
-    <h2 class="menu-heading">Fresh, pure veg and made to order</h2>
-    <p class="clock-line">Every dish follows its serving hours. A dish outside its hours stays visible and opens again at its time. <span id="nowTime"></span></p>
+  <div id="menuSection" class="hidden">
+    <div class="menu-intro">
+      <p class="section-kicker">Today at Desi And Delicious</p>
+      <h2 class="menu-heading">Fresh, pure veg and made to order</h2>
+      <p class="clock-line">Every dish follows its serving hours. A dish outside its hours stays visible and opens again at its time. <span id="nowTime"></span></p>
+    </div>
+    <div id="menu"></div>
   </div>
-
-  <div id="menu"></div>
-  <p class="foot-note">A PerfectManus ordering experience. Prices are complete and delivery is free on this demo.</p>
+  <p class="foot-note">A PerfectManus ordering experience.</p>
 </main>
 
 <div id="cartBar" class="cart-bar hidden">
@@ -125,33 +147,34 @@
       <button class="btn-ghost small" id="closeCheckoutBtn" type="button">Close</button>
     </div>
     <div id="checkoutLines"></div>
+    <div id="recoBox"></div>
     <h3 class="packing-title">Choose your packing</h3>
-    <p class="packing-sub">Select the packing that suits your delivery.</p>
+    <p class="packing-sub">Delivery is included in both.</p>
     <div class="packing-options">
       <label class="packing-option">
-        <input type="radio" name="packing" value="polythene">
-        <span class="packing-text"><strong>Polythene packing</strong><small id="packPolyPrice">Rs 5 per order</small></span>
+        <input type="radio" name="packing" value="normal" checked>
+        <span class="packing-text"><strong>Normal packing and delivery</strong><small id="packNormalPrice">Rs 10</small></span>
       </label>
       <label class="packing-option">
-        <input type="radio" name="packing" value="plates">
-        <span class="packing-text"><strong>Plates</strong><small id="packPlatesPrice">Rs 20 per plate</small></span>
+        <input type="radio" name="packing" value="platespack">
+        <span class="packing-text"><strong>Plates and proper packing, with delivery</strong><small id="packPlatesPrice">Rs 20</small></span>
       </label>
-      <div id="platesRow" class="plates-row hidden">
-        <span>Number of plates</span>
-        <div class="stepper">
-          <button type="button" id="plateMinus">−</button>
-          <span id="plateCount">1</span>
-          <button type="button" id="platePlus">+</button>
-        </div>
-      </div>
-      <label class="packing-option">
-        <input type="radio" name="packing" value="none" checked>
-        <span class="packing-text"><strong>No packing needed</strong><small>Rs 0</small></span>
-      </label>
+    </div>
+    <h3 class="packing-title">Where should we deliver?</h3>
+    <p class="packing-sub">Select your PG name, or allow your location so we know where you are.</p>
+    <label>PG or area
+      <input id="coArea" type="text" placeholder="Example: Sunrise PG, Law Gate">
+    </label>
+    <label>Delivery address
+      <textarea id="coAddress" rows="2" placeholder="Room number, building and landmark"></textarea>
+    </label>
+    <div class="loc-row">
+      <button class="btn-ghost" id="coLocBtn" type="button">Use my location</button>
+      <span class="loc-status" id="coLocStatus">Your location also lets you follow your rider live.</span>
     </div>
     <div id="billBox" class="bill-box"></div>
     <p class="form-error" id="orderError"></p>
-    <button class="btn-gold wide" id="placeOrderBtn" type="button">Place order</button>
+    <button class="btn-gold wide" id="placeOrderBtn" type="button">Confirm order</button>
   </div>
 </div>
 

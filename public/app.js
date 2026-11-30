@@ -1,27 +1,171 @@
 'use strict';
 /* Desi And Delicious guest ordering page.
- * Details are asked once and kept on this phone. The menu, with its
- * live availability, always comes from the server, which judges the
- * dish time windows in IST. */
+ * The app opens with the logo splash, then asks for a one time code
+ * login. There is no logout: the phone keeps its login token and
+ * the customer is recognised on every visit. The menu, with its
+ * live availability, always comes from the server, which judges
+ * the dish time windows in IST. */
 const CATEGORY_ORDER = ['South Indian', 'Evening Thali', 'All Day', 'Breads', 'Drinks'];
 let dishes = [];
 const cart = new Map(); // dishId -> qty
 let customer = null;
+let authToken = null;
 let lastOrderId = null;
-/* Packing prices and the delivery numbers come from the outlet
- * settings on the server. These defaults match the seeded settings
- * and are replaced as soon as the settings load. */
-let packingPrices = { polythene: 5, platesPerPlate: 20 };
+/* Packing prices come from the outlet settings on the server.
+ * These defaults match the seeded settings and are replaced as
+ * soon as the settings load. Both options include delivery. */
+let packingPrices = { normalDelivery: 10, platesDelivery: 20 };
 try { customer = JSON.parse(localStorage.getItem('desiCustomer') || 'null'); } catch (e) { customer = null; }
+try { authToken = localStorage.getItem('desiToken') || null; } catch (e) { authToken = null; }
 
 const $ = id => document.getElementById(id);
 const rs = n => 'Rs ' + n;
-
 function dishById(id) { return dishes.find(d => d.id === id) || null; }
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
 
-/* ---------- details ---------- */
+/* ---------- splash ----------
+ * The outlet's own animated logo, slowed down, plays on open.
+ * It hands over to the login when it ends, when the guest taps,
+ * or after six seconds at the latest, so nobody is kept waiting. */
+function hideSplash() {
+  const sp = $('splash');
+  if (!sp || sp.classList.contains('splash-done')) return;
+  sp.classList.add('splash-done');
+  setTimeout(() => { sp.style.display = 'none'; }, 650);
+}
+const splashVideo = $('splashVideo');
+if (splashVideo) splashVideo.addEventListener('ended', hideSplash);
+$('splash').addEventListener('click', hideSplash);
+setTimeout(hideSplash, 6000);
+
+/* ---------- login by OTP, no logout ---------- */
+function saveSession() {
+  try {
+    if (authToken) localStorage.setItem('desiToken', authToken);
+    if (customer) localStorage.setItem('desiCustomer', JSON.stringify(customer));
+  } catch (e) { /* private mode: session lasts for this visit */ }
+}
+function showLoggedIn() {
+  $('loginBox').classList.add('hidden');
+  $('detailsSaved').classList.remove('hidden');
+  $('menuSection').classList.remove('hidden');
+  $('deliverToText').innerHTML =
+    'Delivering to <strong>' + escapeHtml(customer.name) + '</strong>' +
+    (customer.area ? ', ' + escapeHtml(customer.area) : '') +
+    (customer.address ? '<br>' + escapeHtml(customer.address) : '') +
+    '<br>Mobile: ' + escapeHtml(customer.phone) +
+    (hasLoc(customer) ? '<br>Live tracking point: saved on this phone' : '<br>Live tracking point: not saved yet');
+  $('locStatusSaved').textContent = hasLoc(customer)
+    ? 'Your rider can be followed live to this point.'
+    : 'Optional. Save your location to follow your rider live.';
+  if (customer.phone) $('tPhone').value = customer.phone;
+}
+function showLogin() {
+  $('loginBox').classList.remove('hidden');
+  $('detailsSaved').classList.add('hidden');
+  $('menuSection').classList.add('hidden');
+}
+async function initAuth() {
+  if (!authToken) { showLogin(); return; }
+  try {
+    const res = await fetch('/api/auth/me', { headers: { 'x-desi-token': authToken } });
+    if (!res.ok) throw new Error('no session');
+    const data = await res.json();
+    customer = { ...(customer || {}), ...data.customer };
+    saveSession();
+    showLoggedIn();
+  } catch (e) {
+    authToken = null;
+    try { localStorage.removeItem('desiToken'); } catch (err) {}
+    showLogin();
+  }
+}
+$('sendOtpBtn').addEventListener('click', async () => {
+  const phone = $('loginPhone').value.replace(/\D/g, '').slice(-10);
+  $('loginError').textContent = '';
+  if (phone.length !== 10) { $('loginError').textContent = 'Please add a valid 10 digit mobile number.'; return; }
+  $('sendOtpBtn').disabled = true;
+  try {
+    const res = await fetch('/api/auth/request-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) });
+    const data = await res.json();
+    if (!res.ok) { $('loginError').textContent = data.error || 'Could not send the code.'; return; }
+    $('otpStep1').classList.add('hidden');
+    $('otpStep2').classList.remove('hidden');
+    if (data.demoMode && data.demoCode) {
+      $('demoCodeNote').textContent = 'Demo mode: your code is ' + data.demoCode + '. On the live app it arrives on WhatsApp.';
+      $('demoCodeNote').classList.remove('hidden');
+    } else {
+      $('demoCodeNote').classList.add('hidden');
+    }
+  } catch (e) {
+    $('loginError').textContent = 'Could not reach the outlet. Please try again.';
+  } finally {
+    $('sendOtpBtn').disabled = false;
+  }
+});
+$('resendOtpBtn').addEventListener('click', () => {
+  $('otpStep2').classList.add('hidden');
+  $('otpStep1').classList.remove('hidden');
+  $('otpError').textContent = '';
+});
+$('verifyOtpBtn').addEventListener('click', async () => {
+  const phone = $('loginPhone').value.replace(/\D/g, '').slice(-10);
+  const code = $('otpCode').value.trim();
+  const name = $('loginName').value.trim();
+  $('otpError').textContent = '';
+  if (!code) { $('otpError').textContent = 'Please add the code from your phone.'; return; }
+  $('verifyOtpBtn').disabled = true;
+  try {
+    const res = await fetch('/api/auth/verify-otp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, code, name }) });
+    const data = await res.json();
+    if (!res.ok) { $('otpError').textContent = data.error || 'That code did not work.'; return; }
+    if (data.needsName) {
+      $('nameRow').classList.remove('hidden');
+      $('otpError').textContent = 'First time here. Please add your name, then tap verify once more.';
+      return;
+    }
+    authToken = data.token;
+    customer = { ...(customer || {}), ...data.customer };
+    saveSession();
+    showLoggedIn();
+    document.querySelector('.menu-intro')?.scrollIntoView({ behavior: 'smooth' });
+  } catch (e) {
+    $('otpError').textContent = 'Could not reach the outlet. Please try again.';
+  } finally {
+    $('verifyOtpBtn').disabled = false;
+  }
+});
+
+/* ---------- saved profile ---------- */
+$('editDetailsBtn').addEventListener('click', () => {
+  $('fName').value = customer.name || '';
+  $('fArea').value = customer.area || '';
+  $('fAddress').value = customer.address || '';
+  $('detailsError').textContent = '';
+  $('profileEdit').classList.toggle('hidden');
+});
+$('saveDetailsBtn').addEventListener('click', async () => {
+  const name = $('fName').value.trim();
+  const area = $('fArea').value.trim();
+  const address = $('fAddress').value.trim();
+  if (!name) { $('detailsError').textContent = 'Please add your name.'; return; }
+  try {
+    const res = await fetch('/api/auth/profile', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken }, body: JSON.stringify({ name, area, address }) });
+    const data = await res.json();
+    if (!res.ok) { $('detailsError').textContent = data.error || 'Could not save.'; return; }
+    customer = { ...customer, ...data.customer };
+    saveSession();
+    $('profileEdit').classList.add('hidden');
+    showLoggedIn();
+  } catch (e) {
+    $('detailsError').textContent = 'Could not reach the outlet. Please try again.';
+  }
+});
+
 /* Optional delivery point for live rider tracking. Captured only
- * when the customer taps the location button; never required. */
+ * when the customer taps a location button; never required. */
 let pendingLoc = null;
 function hasLoc(c) { return c && typeof c.lat === 'number' && typeof c.lng === 'number'; }
 function captureLocation(statusEl, after) {
@@ -37,55 +181,12 @@ function captureLocation(statusEl, after) {
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
   );
 }
-$('locBtn').addEventListener('click', () => captureLocation($('locStatus')));
 $('locBtnSaved').addEventListener('click', () => captureLocation($('locStatusSaved'), loc => {
   customer = { ...customer, lat: loc.lat, lng: loc.lng };
-  localStorage.setItem('desiCustomer', JSON.stringify(customer));
-  showDetailsState();
+  saveSession();
+  showLoggedIn();
 }));
-function showDetailsState() {
-  if (customer && customer.name) {
-    $('detailsForm').classList.add('hidden');
-    $('detailsSaved').classList.remove('hidden');
-    $('deliverToText').innerHTML =
-      'Delivering to <strong>' + escapeHtml(customer.name) + '</strong>, ' + escapeHtml(customer.area) +
-      '<br>' + escapeHtml(customer.address) + '<br>Mobile: ' + escapeHtml(customer.phone) +
-      (hasLoc(customer) ? '<br>Live tracking point: saved on this phone' : '<br>Live tracking point: not saved yet');
-    $('locStatusSaved').textContent = hasLoc(customer)
-      ? 'Your rider can be followed live to this point.'
-      : 'Optional. Save your location to follow your rider live.';
-  } else {
-    $('detailsForm').classList.remove('hidden');
-    $('detailsSaved').classList.add('hidden');
-  }
-}
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-}
-$('saveDetailsBtn').addEventListener('click', () => {
-  const name = $('fName').value.trim();
-  const phone = $('fPhone').value.replace(/\D/g, '');
-  const area = $('fArea').value.trim();
-  const address = $('fAddress').value.trim();
-  if (!name) { $('detailsError').textContent = 'Please add your name.'; return; }
-  if (phone.length < 10) { $('detailsError').textContent = 'Please add a valid 10 digit mobile number.'; return; }
-  if (!area) { $('detailsError').textContent = 'Please add your PG or area name.'; return; }
-  if (!address) { $('detailsError').textContent = 'Please add your full delivery address.'; return; }
-  $('detailsError').textContent = '';
-  customer = { name, phone, area, address };
-  if (pendingLoc) { customer.lat = pendingLoc.lat; customer.lng = pendingLoc.lng; }
-  localStorage.setItem('desiCustomer', JSON.stringify(customer));
-  showDetailsState();
-  document.querySelector('.cat-title')?.scrollIntoView({ behavior: 'smooth' });
-});
-$('editDetailsBtn').addEventListener('click', () => {
-  $('fName').value = customer.name; $('fPhone').value = customer.phone;
-  $('fArea').value = customer.area; $('fAddress').value = customer.address;
-  pendingLoc = hasLoc(customer) ? { lat: customer.lat, lng: customer.lng } : null;
-  if (pendingLoc) $('locStatus').textContent = 'Location saved. You can follow your rider live once your order leaves.';
-  $('detailsForm').classList.remove('hidden');
-  $('detailsSaved').classList.add('hidden');
-});
+$('coLocBtn').addEventListener('click', () => captureLocation($('coLocStatus')));
 
 /* ---------- menu ---------- */
 async function loadMenu() {
@@ -141,12 +242,18 @@ document.addEventListener('click', e => {
   const add = e.target.closest('[data-add]');
   const inc = e.target.closest('[data-inc]');
   const dec = e.target.closest('[data-dec]');
+  const reco = e.target.closest('[data-reco]');
   if (add) { cart.set(add.dataset.add, 1); renderMenu(); }
   if (inc) { cart.set(inc.dataset.inc, Math.min(20, (cart.get(inc.dataset.inc) || 0) + 1)); renderMenu(); }
   if (dec) {
     const q = (cart.get(dec.dataset.dec) || 0) - 1;
     if (q <= 0) cart.delete(dec.dataset.dec); else cart.set(dec.dataset.dec, q);
     renderMenu();
+  }
+  if (reco) {
+    cart.set(reco.dataset.reco, (cart.get(reco.dataset.reco) || 0) + 1);
+    renderMenu();
+    renderCheckout();
   }
 });
 
@@ -165,21 +272,25 @@ function updateCartBar() {
   $('cartCount').textContent = count + (count === 1 ? ' item' : ' items');
   $('cartTotal').textContent = rs(itemsTotal());
 }
-
-let plates = 1;
 function packingChoice() {
   const el = document.querySelector('input[name="packing"]:checked');
-  return el ? el.value : 'none';
-}
-function defaultPlates() {
-  const thaliQty = cartEntries().filter(e => e.dish.category === 'Evening Thali').reduce((s, e) => s + e.qty, 0);
-  return Math.max(1, Math.min(10, thaliQty || 1));
+  return el ? el.value : 'normal';
 }
 function packingCharge() {
   const t = packingChoice();
-  if (t === 'polythene') return packingPrices.polythene;
-  if (t === 'plates') return packingPrices.platesPerPlate * plates;
-  return 0;
+  if (t === 'platespack') return packingPrices.platesDelivery;
+  return packingPrices.normalDelivery;
+}
+function packingName() {
+  return packingChoice() === 'platespack' ? 'Plates and proper packing, with delivery' : 'Normal packing and delivery';
+}
+/* Recommendations: available dishes that go well with the order
+ * and are not already in it. Drinks and sweets first, then breads. */
+function recommendations() {
+  const inCart = new Set(cart.keys());
+  const pool = dishes.filter(d => d.available && !inCart.has(d.id));
+  const rank = d => d.category === 'Drinks' ? 0 : d.id === 'gulab-jamun' ? 1 : d.category === 'Breads' ? 2 : 3;
+  return pool.sort((a, b) => rank(a) - rank(b)).slice(0, 3);
 }
 function renderCheckout() {
   const host = $('checkoutLines');
@@ -190,60 +301,141 @@ function renderCheckout() {
     row.innerHTML = '<span>' + escapeHtml(e.dish.name) + ' <small>× ' + e.qty + '</small></span><span>' + rs(e.dish.price * e.qty) + '</span>';
     host.appendChild(row);
   }
+  const recos = recommendations();
+  if (recos.length) {
+    $('recoBox').innerHTML = '<h3 class="packing-title">Goes well with your order</h3>' +
+      recos.map(d => '<div class="line-row reco-row"><span>' + escapeHtml(d.name) + ' <small>' + rs(d.price) + '</small></span><button class="btn-ghost small" data-reco="' + d.id + '" type="button">Add</button></div>').join('');
+  } else {
+    $('recoBox').innerHTML = '';
+  }
   renderBill();
 }
 function renderBill() {
   const items = itemsTotal();
   const pack = packingCharge();
-  const t = packingChoice();
-  const packName = t === 'polythene' ? 'Polythene packing' : t === 'plates' ? 'Plates (' + plates + ' × Rs ' + packingPrices.platesPerPlate + ')' : 'No packing needed';
   $('billBox').innerHTML =
     '<div class="line-row"><span>Items total</span><span>' + rs(items) + '</span></div>' +
-    '<div class="line-row"><span>' + packName + '</span><span>' + rs(pack) + '</span></div>' +
-    '<div class="line-row"><span>Delivery</span><span class="free-tag">Free</span></div>' +
+    '<div class="line-row"><span>' + packingName() + '</span><span>' + rs(pack) + '</span></div>' +
     '<div class="line-row bill-total"><span>Total</span><span>' + rs(items + pack) + '</span></div>';
+  $('placeOrderBtn').textContent = 'Pay ' + rs(items + pack) + ' and confirm order';
 }
 $('viewCartBtn').addEventListener('click', () => {
-  if (!customer) {
-    $('detailsError').textContent = 'Please save your delivery details first.';
+  if (!customer || !authToken) {
+    showLogin();
+    $('loginError').textContent = 'Please login first to place your order.';
     $('detailsCard').scrollIntoView({ behavior: 'smooth' });
     return;
   }
-  plates = defaultPlates();
-  $('plateCount').textContent = plates;
+  $('coArea').value = customer.area || '';
+  $('coAddress').value = customer.address || '';
+  pendingLoc = hasLoc(customer) ? { lat: customer.lat, lng: customer.lng } : pendingLoc;
+  $('coLocStatus').textContent = pendingLoc
+    ? 'Location saved. You can follow your rider live once your order leaves.'
+    : 'Your location also lets you follow your rider live.';
   $('orderError').textContent = '';
   renderCheckout();
   $('checkoutModal').classList.remove('hidden');
 });
 $('closeCheckoutBtn').addEventListener('click', () => $('checkoutModal').classList.add('hidden'));
-document.querySelectorAll('input[name="packing"]').forEach(r => r.addEventListener('change', () => {
-  $('platesRow').classList.toggle('hidden', packingChoice() !== 'plates');
-  if (packingChoice() === 'plates') { plates = defaultPlates(); $('plateCount').textContent = plates; }
-  renderBill();
-}));
-$('plateMinus').addEventListener('click', () => { plates = Math.max(1, plates - 1); $('plateCount').textContent = plates; renderBill(); });
-$('platePlus').addEventListener('click', () => { plates = Math.min(10, plates + 1); $('plateCount').textContent = plates; renderBill(); });
+document.querySelectorAll('input[name="packing"]').forEach(r => r.addEventListener('change', renderBill));
 
+/* Pay to confirm, Razorpay test mode like the Demo. The order is
+ * created as Payment pending; it is confirmed only after the
+ * payment signature verifies on the server. If the payment sheet
+ * is closed or fails, the same pending order is reused on the
+ * next tap, as long as the cart has not changed. */
+let pendingOrder = null; // { id, signature }
+function cartSignature(payload) { return JSON.stringify(payload); }
+function loadRazorpay() {
+  return new Promise((resolve, reject) => {
+    if (window.Razorpay) return resolve();
+    const s = document.createElement('script');
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error('checkout load failed'));
+    document.head.appendChild(s);
+  });
+}
+async function startPayment(order) {
+  const cfgRes = await fetch('/api/pay/config');
+  const cfg = await cfgRes.json();
+  if (!cfg.configured) {
+    $('orderError').textContent = 'Online payment is not set up yet. Please ask the outlet to finish the payment setup.';
+    return;
+  }
+  const payRes = await fetch('/api/orders/' + order.id + '/pay', { method: 'POST', headers: { 'x-desi-token': authToken } });
+  const pay = await payRes.json();
+  if (!payRes.ok) { $('orderError').textContent = pay.error || 'Payment could not start.'; return; }
+  await loadRazorpay();
+  const rzp = new Razorpay({
+    key: pay.keyId,
+    amount: pay.amount,
+    currency: pay.currency || 'INR',
+    order_id: pay.orderId,
+    name: 'Desi And Delicious',
+    description: 'Order ' + order.id,
+    prefill: { name: customer.name, contact: customer.phone },
+    theme: { color: '#0C231A' },
+    handler: async resp => {
+      try {
+        const vRes = await fetch('/api/orders/' + order.id + '/pay/verify', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken },
+          body: JSON.stringify(resp)
+        });
+        const v = await vRes.json();
+        if (!vRes.ok) { $('orderError').textContent = v.error || 'Payment could not be verified.'; return; }
+        pendingOrder = null;
+        cart.clear();
+        updateCartBar();
+        renderMenu();
+        $('checkoutModal').classList.add('hidden');
+        lastOrderId = order.id;
+        $('successText').textContent = 'Order number ' + order.id + '. Paid ' + rs(order.total) + ' online. Status: Order placed.';
+        $('successModal').classList.remove('hidden');
+      } catch (e) {
+        $('orderError').textContent = 'Payment result could not be checked. Please track your order before paying again.';
+      }
+    },
+    modal: {
+      ondismiss: () => {
+        $('orderError').textContent = 'Payment was not completed, so your order is not confirmed yet. Tap the pay button to try again.';
+      }
+    }
+  });
+  rzp.open();
+}
 $('placeOrderBtn').addEventListener('click', async () => {
   const entries = cartEntries();
   if (!entries.length) { $('orderError').textContent = 'Your cart is empty.'; return; }
+  const area = $('coArea').value.trim();
+  const address = $('coAddress').value.trim();
+  if (!area && !pendingLoc) { $('orderError').textContent = 'Please add your PG name, or tap Use my location.'; return; }
+  if (!address && !pendingLoc) { $('orderError').textContent = 'Please add your delivery address, or tap Use my location.'; return; }
+  const orderCustomer = { name: customer.name, phone: customer.phone, area, address };
+  if (pendingLoc) { orderCustomer.lat = pendingLoc.lat; orderCustomer.lng = pendingLoc.lng; }
   const payload = {
-    customer,
+    customer: orderCustomer,
     items: entries.map(e => ({ dishId: e.dish.id, qty: e.qty })),
-    packing: { type: packingChoice(), plates }
+    packing: { type: packingChoice() }
   };
   $('placeOrderBtn').disabled = true;
+  $('orderError').textContent = '';
   try {
-    const res = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    const data = await res.json();
-    if (!res.ok) { $('orderError').textContent = data.error || 'Could not place the order.'; return; }
-    cart.clear();
-    updateCartBar();
-    renderMenu();
-    $('checkoutModal').classList.add('hidden');
-    lastOrderId = data.order.id;
-    $('successText').textContent = 'Order number ' + data.order.id + '. Total ' + rs(data.order.total) + ', payable on delivery. Status: Placed.';
-    $('successModal').classList.remove('hidden');
+    let order;
+    if (pendingOrder && pendingOrder.signature === cartSignature(payload)) {
+      order = pendingOrder.order;
+    } else {
+      const res = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken }, body: JSON.stringify(payload) });
+      const data = await res.json();
+      if (!res.ok) { $('orderError').textContent = data.error || 'Could not place the order.'; return; }
+      order = data.order;
+      pendingOrder = { order, signature: cartSignature(payload) };
+      customer = { ...customer, area: area || customer.area, address: address || customer.address };
+      if (pendingLoc) { customer.lat = pendingLoc.lat; customer.lng = pendingLoc.lng; }
+      saveSession();
+      showLoggedIn();
+    }
+    await startPayment(order);
   } catch (e) {
     $('orderError').textContent = 'Could not reach the outlet. Please try again.';
   } finally {
@@ -265,19 +457,23 @@ async function loadSettings() {
   const data = await res.json();
   const s = data.settings;
   if (!s) return;
-  if (s.packing) packingPrices = { polythene: s.packing.polythene, platesPerPlate: s.packing.platesPerPlate };
+  if (s.packing) packingPrices = { normalDelivery: s.packing.normalDelivery ?? 10, platesDelivery: s.packing.platesDelivery ?? 20 };
   if (Array.isArray(s.deliveryPhones) && s.deliveryPhones.length) {
     $('deliveryLine').innerHTML = 'Home delivery ' + s.deliveryPhones.map(p => '<strong>' + escapeHtml(p) + '</strong>').join(' &#8226; ');
   }
   if (s.tagline) document.querySelector('.tagline').textContent = s.tagline;
   if (s.mealsLine) document.querySelector('.brand-meals').textContent = s.mealsLine;
   if (s.locationLine) document.querySelector('.hero-eyebrow').textContent = s.locationLine;
-  $('packPolyPrice').textContent = 'Rs ' + packingPrices.polythene + ' per order';
-  $('packPlatesPrice').textContent = 'Rs ' + packingPrices.platesPerPlate + ' per plate';
+  $('packNormalPrice').textContent = 'Rs ' + packingPrices.normalDelivery;
+  $('packPlatesPrice').textContent = 'Rs ' + packingPrices.platesDelivery;
 }
 
 /* ---------- track your order ---------- */
-const TRACK_FLOW = ['Placed', 'Preparing', 'Out for delivery', 'Delivered'];
+const TRACK_FLOW = ['Placed', 'Accepted', 'Preparing', 'Out for delivery', 'Delivered'];
+const TRACK_LABEL = {
+  'Placed': 'Order placed', 'Accepted': 'Restaurant accepted', 'Preparing': 'Being prepared',
+  'Out for delivery': 'Picked up by delivery guy', 'Delivered': 'Delivered'
+};
 async function trackOrder(silent) {
   const id = $('tOrder').value.trim();
   const phone = $('tPhone').value.replace(/\D/g, '');
@@ -338,11 +534,11 @@ function riderBlock(o) {
 function renderTrack(o) {
   const idx = TRACK_FLOW.indexOf(o.status);
   const steps = TRACK_FLOW.map((s, i) =>
-    '<span class="track-step' + (i < idx ? ' done' : i === idx ? ' current' : '') + '">' + s + '</span>').join('');
+    '<span class="track-step' + (i < idx ? ' done' : i === idx ? ' current' : '') + '">' + TRACK_LABEL[s] + '</span>').join('');
   const lines = o.items.map(i =>
     '<div class="line-row"><span>' + escapeHtml(i.name) + ' <small>× ' + i.qty + '</small></span><span>' + rs(i.lineTotal) + '</span></div>').join('');
   $('trackResult').innerHTML =
-    '<div class="track-status-line">Order ' + o.id + ' is <strong>' + o.status + '</strong></div>' +
+    '<div class="track-status-line">Order ' + o.id + ' is <strong>' + (o.statusLabel || TRACK_LABEL[o.status] || o.status) + '</strong></div>' +
     '<div class="track-steps">' + steps + '</div>' + riderBlock(o) + lines +
     '<div class="line-row"><span>' + escapeHtml(o.packingLabel) + '</span><span>' + rs(o.packingCharge) + '</span></div>' +
     '<div class="line-row bill-total"><span>Total</span><span>' + rs(o.total) + '</span></div>' +
@@ -353,7 +549,7 @@ function renderTrack(o) {
 }
 $('trackBtn').addEventListener('click', () => trackOrder());
 
-showDetailsState();
+initAuth().catch(() => showLogin());
 loadSettings().catch(() => {});
 loadMenu().catch(() => { $('nowTime').textContent = 'Menu could not load. Please refresh.'; });
 setInterval(() => loadMenu().catch(() => {}), 60000);
