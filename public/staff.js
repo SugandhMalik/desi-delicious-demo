@@ -10,6 +10,7 @@ let role = '';
 const $ = id => document.getElementById(id);
 const rs = n => 'Rs ' + n;
 const FLOW = ['Placed', 'Accepted', 'Preparing', 'Out for delivery', 'Delivered'];
+const NEXT_LABEL = { 'Accepted': 'Accept order', 'Preparing': 'Start cooking', 'Out for delivery': 'Mark picked up', 'Delivered': 'Mark delivered' };
 const ROLE_TABS = {
   kitchen: [ ['orders', 'Orders'], ['inventory', 'Inventory'] ],
   owner: [ ['dashboard', 'Dashboard'], ['orders', 'Orders'], ['inventory', 'Inventory'], ['menu', 'Menu timings'], ['settings', 'Settings'] ]
@@ -185,7 +186,7 @@ function orderCard(o) {
     '<div class="order-items">' + items + '</div>' +
     '<div class="order-meta">Packing: ' + escapeHtml(o.packingLabel) + ' (' + rs(o.packingCharge) + ')</div>' + payLine +
     '<div class="order-total"><span>Total ' + rs(o.total) + '</span>' +
-    (next ? '<button class="btn-gold" data-advance="' + o.id + '" data-next="' + next + '">Advance to ' + next + '</button>' : '<span></span>') +
+    (next ? '<button class="btn-gold" data-advance="' + o.id + '" data-next="' + next + '">' + (NEXT_LABEL[next] || ('Advance to ' + next)) + '</button>' : '<span></span>') +
     '</div>' +
     riderPanel(o) +
     (waBtn ? '<div class="order-actions">' + waBtn + '</div>' : '');

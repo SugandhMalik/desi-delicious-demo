@@ -431,16 +431,40 @@ function saveMyOrder(id, total) {
     localStorage.setItem('desiMyOrders', JSON.stringify(list.slice(0, 20)));
   } catch (e) { /* private mode */ }
 }
-function openMyOrders() {
+function myOrderCard(o, live) {
+  const trackBtn = '<button class="btn-ghost small" data-track-order="' + escapeHtml(String(o.id)) + '" type="button">Track live</button>';
+  if (!live) {
+    const when = new Date(o.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    return '<div class="my-order-card"><div class="moc-head"><span class="moc-id">Order #' + escapeHtml(String(o.id)) + '</span>' +
+      '<span class="moc-when">' + when + '</span></div>' +
+      '<div class="moc-foot"><span>Total</span><span class="moc-total">' + rs(o.total) + '</span>' + trackBtn + '</div></div>';
+  }
+  const m = stageMeta(live.status);
+  const items = live.items.map(i =>
+    '<div class="moc-item"><span>' + escapeHtml(i.name) + ' × ' + i.qty + '</span><span>' + rs(i.lineTotal) + '</span></div>').join('');
+  return '<div class="my-order-card"><div class="moc-head"><span class="moc-id">Order #' + escapeHtml(String(o.id)) + '</span>' +
+    '<span class="moc-pill">' + m.pill + '</span></div>' +
+    '<div class="moc-items">' + items + '</div>' + stageBanner(live) +
+    '<div class="moc-foot"><span>Total</span><span class="moc-total">' + rs(live.total) + '</span>' + trackBtn + '</div></div>';
+}
+async function openMyOrders() {
   const list = myOrders();
   $('myOrdersList').innerHTML = list.length
-    ? list.map(o => {
-        const when = new Date(o.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
-        return '<div class="line-row my-order-row"><span>Order ' + escapeHtml(String(o.id)) + ' <small>' + when + '</small></span>' +
-          '<span>' + rs(o.total) + '</span><button class="btn-ghost small" data-track-order="' + escapeHtml(String(o.id)) + '" type="button">Track</button></div>';
-      }).join('')
+    ? list.map(o => myOrderCard(o, null)).join('')
     : '<p class="section-intro">No orders yet on this phone. Your orders will appear here once you place one.</p>';
   $('ordersModal').classList.remove('hidden');
+  if (!list.length || !customer || !customer.phone) return;
+  const phone = String(customer.phone).replace(/\D/g, '');
+  const live = await Promise.all(list.map(async o => {
+    try {
+      const r = await fetch('/api/track?order=' + encodeURIComponent(o.id) + '&phone=' + encodeURIComponent(phone));
+      if (!r.ok) return null;
+      const d = await r.json();
+      return d.order || null;
+    } catch (e) { return null; }
+  }));
+  if ($('ordersModal').classList.contains('hidden')) return;
+  $('myOrdersList').innerHTML = list.map((o, i) => myOrderCard(o, live[i])).join('');
 }
 $('myOrdersBtn').addEventListener('click', openMyOrders);
 $('closeOrdersBtn').addEventListener('click', () => $('ordersModal').classList.add('hidden'));
@@ -533,6 +557,7 @@ $('viewCartBtn').addEventListener('click', () => {
   $('orderError').textContent = '';
   renderCheckout();
   $('checkoutModal').classList.remove('hidden');
+  if (!pendingLoc) captureLocation($('coLocStatus'));
 });
 $('closeCheckoutBtn').addEventListener('click', () => $('checkoutModal').classList.add('hidden'));
 document.querySelectorAll('input[name="packing"]').forEach(r => r.addEventListener('change', renderBill));
@@ -554,11 +579,28 @@ function loadRazorpay() {
     document.head.appendChild(s);
   });
 }
+function finishPaidOrder(order, paidText) {
+  pendingOrder = null;
+  saveMyOrder(order.id, order.total);
+  cart.clear();
+  updateCartBar();
+  renderMenu();
+  $('checkoutModal').classList.add('hidden');
+  lastOrderId = order.id;
+  $('successText').textContent = 'Order number ' + order.id + '. ' + paidText;
+  $('successModal').classList.remove('hidden');
+}
 async function startPayment(order) {
   const cfgRes = await fetch('/api/pay/config');
   const cfg = await cfgRes.json();
   if (!cfg.configured) {
-    $('orderError').textContent = 'Online payment is not set up yet. Please ask the outlet to finish the payment setup.';
+    /* Demo payment: while the outlet has not added its Razorpay
+     * keys, one tap on the pay button completes the payment so
+     * the full order flow can be tried end to end. */
+    const dRes = await fetch('/api/orders/' + order.id + '/pay/demo', { method: 'POST', headers: { 'x-desi-token': authToken } });
+    const d = await dRes.json();
+    if (!dRes.ok) { $('orderError').textContent = d.error || 'Payment could not be completed.'; return; }
+    finishPaidOrder(order, 'Paid ' + rs(order.total) + ' (demo payment). Status: Order placed.');
     return;
   }
   const payRes = await fetch('/api/orders/' + order.id + '/pay', { method: 'POST', headers: { 'x-desi-token': authToken } });
@@ -582,15 +624,7 @@ async function startPayment(order) {
         });
         const v = await vRes.json();
         if (!vRes.ok) { $('orderError').textContent = v.error || 'Payment could not be verified.'; return; }
-        pendingOrder = null;
-        saveMyOrder(order.id, order.total);
-        cart.clear();
-        updateCartBar();
-        renderMenu();
-        $('checkoutModal').classList.add('hidden');
-        lastOrderId = order.id;
-        $('successText').textContent = 'Order number ' + order.id + '. Paid ' + rs(order.total) + ' online. Status: Order placed.';
-        $('successModal').classList.remove('hidden');
+        finishPaidOrder(order, 'Paid ' + rs(order.total) + ' online. Status: Order placed.');
       } catch (e) {
         $('orderError').textContent = 'Payment result could not be checked. Please track your order before paying again.';
       }
@@ -667,9 +701,31 @@ async function loadSettings() {
 /* ---------- track your order ---------- */
 const TRACK_FLOW = ['Placed', 'Accepted', 'Preparing', 'Out for delivery', 'Delivered'];
 const TRACK_LABEL = {
-  'Placed': 'Order placed', 'Accepted': 'Restaurant accepted', 'Preparing': 'Being prepared',
-  'Out for delivery': 'Picked up by delivery guy', 'Delivered': 'Delivered'
+  'Placed': 'Order placed', 'Accepted': 'Food accepted', 'Preparing': 'Cooking',
+  'Out for delivery': 'Picked up', 'Delivered': 'Delivered'
 };
+/* The order stage as the customer sees it, in the PerfectManus
+ * Demo card style: a short pill word, a banner title with a line
+ * under it, and five progress segments that fill as food moves
+ * accepted, cooking, picked and delivered. */
+const STAGE_META = {
+  'Payment pending': { pill: 'Waiting', title: 'Waiting for payment', sub: 'Pay online to confirm your order', seg: 0 },
+  'Placed': { pill: 'Received', title: 'Order placed', sub: 'We have sent it to the kitchen', seg: 1 },
+  'Accepted': { pill: 'Accepted', title: 'Food accepted', sub: 'The kitchen has accepted your order', seg: 2 },
+  'Preparing': { pill: 'Cooking', title: 'Cooking', sub: 'Your food is being cooked fresh', seg: 3 },
+  'Out for delivery': { pill: 'On the way', title: 'Picked up', sub: 'Your order is on the way to you', seg: 4 },
+  'Delivered': { pill: 'Delivered', title: 'Delivered', sub: 'Enjoy your meal', seg: 5 }
+};
+function stageMeta(status) { return STAGE_META[status] || STAGE_META['Placed']; }
+function stageBanner(o) {
+  const m = stageMeta(o.status);
+  let segs = '';
+  for (let i = 1; i <= 5; i++) segs += '<span class="seg' + (i <= m.seg ? ' on' : '') + '"></span>';
+  return '<div class="stage-banner"><div class="stage-icon">' +
+    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3h12v18l-2-1.6L14 21l-2-1.6L10 21l-2-1.6L6 21z"/><path d="M9 8h6M9 12h6"/></svg>' +
+    '</div><div class="stage-text"><div class="stage-title">' + m.title + '</div>' +
+    '<div class="stage-sub">' + m.sub + '</div><div class="seg-bar">' + segs + '</div></div></div>';
+}
 /* Tracking opens from My Orders or the order success screen.
  * The phone is already logged in, so there is no order number
  * form. currentTrack remembers which order the refresh button
@@ -740,14 +796,11 @@ function riderBlock(o) {
     '<p class="rider-updated">Location updated ' + agoLabel(r.updatedAt) + '. This page refreshes on its own.</p></div>';
 }
 function renderTrack(o) {
-  const idx = TRACK_FLOW.indexOf(o.status);
-  const steps = TRACK_FLOW.map((s, i) =>
-    '<span class="track-step' + (i < idx ? ' done' : i === idx ? ' current' : '') + '">' + TRACK_LABEL[s] + '</span>').join('');
   const lines = o.items.map(i =>
     '<div class="line-row"><span>' + escapeHtml(i.name) + ' <small>× ' + i.qty + '</small></span><span>' + rs(i.lineTotal) + '</span></div>').join('');
   $('trackResult').innerHTML =
-    '<div class="track-status-line">Order ' + o.id + ' is <strong>' + (o.statusLabel || TRACK_LABEL[o.status] || o.status) + '</strong></div>' +
-    '<div class="track-steps">' + steps + '</div>' + riderBlock(o) + lines +
+    '<div class="track-status-line">Order #' + o.id + '</div>' +
+    stageBanner(o) + riderBlock(o) + lines +
     '<div class="line-row"><span>' + escapeHtml(o.packingLabel) + '</span><span>' + rs(o.packingCharge) + '</span></div>' +
     '<div class="line-row bill-total"><span>Total</span><span>' + rs(o.total) + '</span></div>' +
     '<button class="btn-ghost" id="trackRefreshBtn" type="button">Refresh status</button>';
