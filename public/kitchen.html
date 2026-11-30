@@ -4,21 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Desi And Delicious, Staff</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/staff.css">
 </head>
 <body>
 <header class="staff-head">
   <div>
     <h1>Desi And Delicious</h1>
-    <p>Staff screen &#8226; Home delivery orders</p>
+    <p>Delivery operations &#8226; Law Gate</p>
   </div>
   <span id="roleBadge" class="role-badge hidden"></span>
 </header>
 
 <main class="staff-wrap">
   <section id="loginCard" class="card">
-    <h2>Staff sign in</h2>
-    <p class="dim">Enter your staff PIN to open the staff screen.</p>
+    <h2>Team sign in</h2>
+    <p class="dim">Enter the PIN for your role to open the delivery board.</p>
     <div class="login-row">
       <input id="pinInput" type="password" inputmode="numeric" placeholder="PIN" maxlength="8">
       <button class="btn-gold" id="loginBtn" type="button">Open</button>
@@ -31,19 +34,19 @@
 
     <section id="tab-dashboard" class="hidden">
       <div class="section-head">
-        <h2>Today at the outlet</h2>
+        <h2>Today at a glance</h2>
         <button class="btn-ghost" id="refreshDashBtn" type="button">Refresh</button>
       </div>
       <div class="stat-grid" id="statGrid"></div>
-      <h2 class="sub-title">Orders waiting, by status</h2>
+      <h2 class="sub-title">Orders by status</h2>
       <div id="statusCounts"></div>
-      <h2 class="sub-title">Low stock</h2>
+      <h2 class="sub-title">Needs attention</h2>
       <div id="lowStockList"></div>
     </section>
 
     <section id="tab-orders" class="hidden">
       <div class="section-head">
-        <h2>Delivery orders</h2>
+        <h2>Live delivery orders</h2>
         <button class="btn-ghost" id="refreshOrdersBtn" type="button">Refresh</button>
       </div>
       <p class="note-line hidden" id="waNote">No delivery number is saved yet, so the WhatsApp button lets you pick the contact in WhatsApp. The owner can save the delivery person's number in Owner Settings.</p>
@@ -52,7 +55,7 @@
 
     <section id="tab-inventory" class="hidden">
       <div class="section-head">
-        <h2>Stock</h2>
+        <h2>Ingredients and stock</h2>
         <button class="btn-ghost" id="refreshInvBtn" type="button">Refresh</button>
       </div>
       <div id="stockList"></div>
@@ -62,7 +65,7 @@
 
     <section id="tab-menu" class="hidden">
       <div class="section-head">
-        <h2>Menu and time windows</h2>
+        <h2>Menu hours</h2>
         <button class="btn-ghost" id="refreshMenuBtn" type="button">Refresh</button>
       </div>
       <p class="dim" id="menuEditNote"></p>
@@ -71,7 +74,7 @@
 
     <section id="tab-settings" class="hidden">
       <div class="section-head">
-        <h2>Settings</h2>
+        <h2>Outlet settings</h2>
         <button class="btn-ghost" id="refreshSettingsBtn" type="button">Refresh</button>
       </div>
       <div class="card settings-card">

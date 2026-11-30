@@ -30,7 +30,7 @@ function captureLocation(statusEl, after) {
   navigator.geolocation.getCurrentPosition(
     pos => {
       pendingLoc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      statusEl.textContent = 'Location saved. You can watch your rider reach this point live.';
+      statusEl.textContent = 'Location saved. You can follow your rider live once your order leaves.';
       if (after) after(pendingLoc);
     },
     () => { statusEl.textContent = 'Location was not shared. Your order still works fully without it.'; },
@@ -48,12 +48,12 @@ function showDetailsState() {
     $('detailsForm').classList.add('hidden');
     $('detailsSaved').classList.remove('hidden');
     $('deliverToText').innerHTML =
-      'Deliver to <strong>' + escapeHtml(customer.name) + '</strong>, ' + escapeHtml(customer.area) +
+      'Delivering to <strong>' + escapeHtml(customer.name) + '</strong>, ' + escapeHtml(customer.area) +
       '<br>' + escapeHtml(customer.address) + '<br>Mobile: ' + escapeHtml(customer.phone) +
       (hasLoc(customer) ? '<br>Live tracking point: saved on this phone' : '<br>Live tracking point: not saved yet');
     $('locStatusSaved').textContent = hasLoc(customer)
-      ? 'Your rider can be tracked live to this point.'
-      : 'Optional. Save your location to watch your rider reach you live.';
+      ? 'Your rider can be followed live to this point.'
+      : 'Optional. Save your location to follow your rider live.';
   } else {
     $('detailsForm').classList.remove('hidden');
     $('detailsSaved').classList.add('hidden');
@@ -82,7 +82,7 @@ $('editDetailsBtn').addEventListener('click', () => {
   $('fName').value = customer.name; $('fPhone').value = customer.phone;
   $('fArea').value = customer.area; $('fAddress').value = customer.address;
   pendingLoc = hasLoc(customer) ? { lat: customer.lat, lng: customer.lng } : null;
-  if (pendingLoc) $('locStatus').textContent = 'Location saved. You can watch your rider reach this point live.';
+  if (pendingLoc) $('locStatus').textContent = 'Location saved. You can follow your rider live once your order leaves.';
   $('detailsForm').classList.remove('hidden');
   $('detailsSaved').classList.add('hidden');
 });
@@ -124,7 +124,7 @@ function dishCard(d) {
     : '<div class="dish-tile">' + escapeHtml(d.name.charAt(0)) + '</div>';
   const qty = cart.get(d.id) || 0;
   let action;
-  if (!d.available) action = '<button class="btn-add" disabled>Locked</button>';
+  if (!d.available) action = '<button class="btn-add" disabled>Opens later</button>';
   else if (qty === 0) action = '<button class="btn-add" data-add="' + d.id + '">Add</button>';
   else action = '<div class="stepper"><button data-dec="' + d.id + '">−</button><span>' + qty + '</span><button data-inc="' + d.id + '">+</button></div>';
   card.innerHTML =
@@ -267,11 +267,11 @@ async function loadSettings() {
   if (!s) return;
   if (s.packing) packingPrices = { polythene: s.packing.polythene, platesPerPlate: s.packing.platesPerPlate };
   if (Array.isArray(s.deliveryPhones) && s.deliveryPhones.length) {
-    $('deliveryLine').innerHTML = 'For Home Delivery: ' + s.deliveryPhones.map(p => '<strong>' + escapeHtml(p) + '</strong>').join(' &#8226; ');
+    $('deliveryLine').innerHTML = 'Home delivery ' + s.deliveryPhones.map(p => '<strong>' + escapeHtml(p) + '</strong>').join(' &#8226; ');
   }
   if (s.tagline) document.querySelector('.tagline').textContent = s.tagline;
   if (s.mealsLine) document.querySelector('.brand-meals').textContent = s.mealsLine;
-  if (s.locationLine) document.querySelector('.gold-badge').textContent = s.locationLine;
+  if (s.locationLine) document.querySelector('.hero-eyebrow').textContent = s.locationLine;
   $('packPolyPrice').textContent = 'Rs ' + packingPrices.polythene + ' per order';
   $('packPlatesPrice').textContent = 'Rs ' + packingPrices.platesPerPlate + ' per plate';
 }

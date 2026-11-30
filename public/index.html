@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Desi And Delicious 100% Pure Veg, Law Gate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,650;0,9..144,750;1,9..144,550&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -34,30 +37,27 @@
         <text x="60" y="94" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="50" font-weight="bold" fill="url(#goldGrad)">D</text>
       </svg>
     </div>
+    <p class="hero-eyebrow">Law Gate &#8226; Near LPU</p>
     <h1 class="brand-name">Desi <span class="amp">&amp;</span> Delicious</h1>
     <div class="brand-badges">
       <span class="veg-badge"><span class="vegdot"><span></span></span> 100% Pure Veg</span>
-      <span class="gold-badge">Law Gate, Near LPU</span>
+      <span class="gold-badge">Dine In &#8226; Home Delivery</span>
     </div>
     <p class="tagline">Desi Bhi, Delicious Bhi</p>
-    <p class="brand-sub">A Multi Cuisine Dine In Restaurant</p>
+    <p class="brand-sub">A Multi Cuisine Dining Kitchen</p>
     <p class="brand-meals">Breakfast &#8226; Lunch &#8226; Dinner</p>
     <div class="cuisine-chips">
       <span>North Indian</span><span>South Indian</span><span>Chinese</span><span>Continental</span><span>Pizza &amp; Cafe</span>
     </div>
-    <p class="delivery-line" id="deliveryLine">For Home Delivery: <strong>97798 73685</strong> &#8226; <strong>70870 12344</strong></p>
-    <div class="photo-strip">
-      <img src="/assets/dishes/dosa.jpg" alt="Masala Dosa">
-      <img src="/assets/dishes/chole-bhature.jpg" alt="Thali">
-      <img src="/assets/dishes/veg-pulao.jpg" alt="Veg Biryani">
-      <img src="/assets/dishes/chai.jpg" alt="Tea">
-    </div>
+    <p class="delivery-line" id="deliveryLine">Home delivery <strong>97798 73685</strong> &#8226; <strong>70870 12344</strong></p>
   </div>
 </header>
 
 <main class="wrap">
   <section class="card" id="detailsCard">
-    <h2>Your delivery details</h2>
+    <p class="section-kicker">Delivery details</p>
+    <h2>Where should we deliver?</h2>
+    <p class="section-intro">Save your details once. Your next order will be ready in a few taps.</p>
     <div id="detailsForm">
       <label>Your name
         <input id="fName" type="text" autocomplete="name" placeholder="Full name">
@@ -65,31 +65,33 @@
       <label>Mobile number
         <input id="fPhone" type="tel" autocomplete="tel" placeholder="10 digit mobile number">
       </label>
-      <label>PG or area name
+      <label>PG or area
         <input id="fArea" type="text" placeholder="Example: Sunrise PG, Law Gate">
       </label>
-      <label>Full delivery address
-        <textarea id="fAddress" rows="2" placeholder="Room number, building, landmark"></textarea>
+      <label>Delivery address
+        <textarea id="fAddress" rows="2" placeholder="Room number, building and landmark"></textarea>
       </label>
       <div class="loc-row">
-        <button class="btn-ghost" id="locBtn" type="button">Use my current location</button>
-        <span class="loc-status" id="locStatus">Optional. With your location saved, you can watch your rider reach you live.</span>
+        <button class="btn-ghost" id="locBtn" type="button">Add live delivery location</button>
+        <span class="loc-status" id="locStatus">Optional. Save your location to follow your rider live after your order leaves.</span>
       </div>
       <p class="form-error" id="detailsError"></p>
-      <button class="btn-gold" id="saveDetailsBtn" type="button">Save and see the menu</button>
+      <button class="btn-gold" id="saveDetailsBtn" type="button">Save details and view menu</button>
     </div>
     <div id="detailsSaved" class="hidden">
       <p class="deliver-to" id="deliverToText"></p>
       <div class="loc-row">
-        <button class="btn-ghost" id="locBtnSaved" type="button">Update my location</button>
+        <button class="btn-ghost" id="locBtnSaved" type="button">Update live location</button>
         <span class="loc-status" id="locStatusSaved"></span>
       </div>
-      <button class="btn-ghost" id="editDetailsBtn" type="button">Change details</button>
+      <button class="btn-ghost" id="editDetailsBtn" type="button">Edit details</button>
     </div>
   </section>
 
   <section class="card track-card" id="trackCard">
-    <h2>Track your order</h2>
+    <p class="section-kicker">Live order tracking</p>
+    <h2>Follow your order</h2>
+    <p class="section-intro">Use your order number and the mobile number from your order.</p>
     <label>Order number
       <input id="tOrder" type="tel" inputmode="numeric" placeholder="Example: 1001">
     </label>
@@ -97,14 +99,18 @@
       <input id="tPhone" type="tel" placeholder="10 digit mobile number">
     </label>
     <p class="form-error" id="trackError"></p>
-    <button class="btn-gold" id="trackBtn" type="button">Track order</button>
+    <button class="btn-gold" id="trackBtn" type="button">Track my order</button>
     <div id="trackResult" class="hidden"></div>
   </section>
 
-  <p class="clock-line">Menu timings apply. Dishes outside their time window stay visible and open at their time. <span id="nowTime"></span></p>
+  <div class="menu-intro">
+    <p class="section-kicker">Today at Desi And Delicious</p>
+    <h2 class="menu-heading">Fresh, pure veg and made to order</h2>
+    <p class="clock-line">Every dish follows its serving hours. A dish outside its hours stays visible and opens again at its time. <span id="nowTime"></span></p>
+  </div>
 
   <div id="menu"></div>
-  <p class="foot-note">Demo ordering page by PerfectManus. Prices include everything, delivery is free in this demo.</p>
+  <p class="foot-note">A PerfectManus ordering experience. Prices are complete and delivery is free on this demo.</p>
 </main>
 
 <div id="cartBar" class="cart-bar hidden">
@@ -115,12 +121,12 @@
 <div id="checkoutModal" class="modal hidden">
   <div class="modal-sheet">
     <div class="modal-head">
-      <h2>Your order</h2>
+      <h2>Review your order</h2>
       <button class="btn-ghost small" id="closeCheckoutBtn" type="button">Close</button>
     </div>
     <div id="checkoutLines"></div>
-    <h3 class="packing-title">Packing for delivery</h3>
-    <p class="packing-sub">Do you need packing plates with your order?</p>
+    <h3 class="packing-title">Choose your packing</h3>
+    <p class="packing-sub">Select the packing that suits your delivery.</p>
     <div class="packing-options">
       <label class="packing-option">
         <input type="radio" name="packing" value="polythene">
@@ -152,10 +158,10 @@
 <div id="successModal" class="modal hidden">
   <div class="modal-sheet success-sheet">
     <div class="success-tick">✓</div>
-    <h2>Order placed</h2>
+    <h2>Order confirmed</h2>
     <p id="successText"></p>
-    <p class="success-note">The outlet has your order. They will call you on your mobile number if they need anything.</p>
-    <button class="btn-gold wide" id="successTrackBtn" type="button">Track your order</button>
+    <p class="success-note">Your order is with the kitchen. Keep your order number ready to follow it live.</p>
+    <button class="btn-gold wide" id="successTrackBtn" type="button">Follow my order</button>
     <button class="btn-ghost wide-ghost" id="successDoneBtn" type="button">Done</button>
   </div>
 </div>

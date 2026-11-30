@@ -146,7 +146,7 @@ function riderPanel(o) {
   const seen = o.rider && o.rider.at
     ? '<span class="rider-seen">Rider location was shared for this order.</span>' : '';
   return '<div class="rider-panel">' + seen +
-    '<button class="btn-gold" data-share-start="' + o.id + '" type="button">Share my location for this delivery</button></div>';
+    '<button class="btn-gold" data-share-start="' + o.id + '" type="button">Start live location for this delivery</button></div>';
 }
 
 /* ---------- orders ---------- */
@@ -160,7 +160,7 @@ async function loadOrders() {
   }
   const host = $('ordersList');
   host.innerHTML = '';
-  if (!data.orders.length) { host.innerHTML = '<p class="empty-note">No orders yet today.</p>'; return; }
+  if (!data.orders.length) { host.innerHTML = '<p class="empty-note">No delivery orders yet.</p>'; return; }
   for (const o of data.orders) host.appendChild(orderCard(o));
 }
 function orderCard(o) {
@@ -182,7 +182,7 @@ function orderCard(o) {
     '<div class="order-items">' + items + '</div>' +
     '<div class="order-meta">Packing: ' + escapeHtml(o.packingLabel) + ' (' + rs(o.packingCharge) + ')<br>Delivery: Free</div>' +
     '<div class="order-total"><span>Total ' + rs(o.total) + '</span>' +
-    (next ? '<button class="btn-gold" data-advance="' + o.id + '" data-next="' + next + '">Move to ' + next + '</button>' : '<span></span>') +
+    (next ? '<button class="btn-gold" data-advance="' + o.id + '" data-next="' + next + '">Advance to ' + next + '</button>' : '<span></span>') +
     '</div>' +
     riderPanel(o) +
     (waBtn ? '<div class="order-actions">' + waBtn + '</div>' : '');
@@ -259,7 +259,7 @@ $('refreshInvBtn').addEventListener('click', () => loadInventory().catch(err => 
 /* ---------- menu timings (owner) ---------- */
 async function loadMenu() {
   const data = await api('/api/staff/menu');
-  $('menuEditNote').textContent = 'You can change dish timings and switch dishes on or off.';
+  $('menuEditNote').textContent = 'Adjust serving hours and choose which dishes appear on the menu.';
   const host = $('menuList');
   host.innerHTML = '';
   for (const d of data.dishes) {
