@@ -195,6 +195,7 @@ $('locLiveBtn').addEventListener('click', () => captureLocation($('locLiveStatus
   saveSession();
 }));
 $('coLocBtn').addEventListener('click', () => captureLocation($('coLocStatus')));
+$('coMapBtn').addEventListener('click', () => { openLocModal(); openMap(); });
 
 /* ---------- map pin picker ----------
  * A lightweight OpenStreetMap tile map with the pin fixed at the
@@ -254,6 +255,7 @@ $('mapSaveBtn').addEventListener('click', () => {
   saveSession();
   $('mapPicker').classList.add('hidden');
   $('locLiveStatus').textContent = 'Location point saved from the map. You can follow your rider live once your order leaves.';
+  $('coLocStatus').textContent = 'Location saved from the map. You can follow your rider live once your order leaves.';
   $('mapStatus').textContent = '';
 });
 const mapStageEl = $('mapStage');
@@ -391,12 +393,12 @@ document.addEventListener('click', e => {
   const reco = e.target.closest('[data-reco]');
   const catBtn = e.target.closest('[data-cat]');
   const trackBtn = e.target.closest('[data-track-order]');
-  if (add) { cart.set(add.dataset.add, 1); renderMenu(); }
-  if (inc) { cart.set(inc.dataset.inc, Math.min(20, (cart.get(inc.dataset.inc) || 0) + 1)); renderMenu(); }
+  if (add) { cart.set(add.dataset.add, 1); renderMenu(); refreshCheckoutIfOpen(); }
+  if (inc) { cart.set(inc.dataset.inc, Math.min(20, (cart.get(inc.dataset.inc) || 0) + 1)); renderMenu(); refreshCheckoutIfOpen(); }
   if (dec) {
     const q = (cart.get(dec.dataset.dec) || 0) - 1;
     if (q <= 0) cart.delete(dec.dataset.dec); else cart.set(dec.dataset.dec, q);
-    renderMenu();
+    renderMenu(); refreshCheckoutIfOpen();
   }
   if (reco) {
     cart.set(reco.dataset.reco, (cart.get(reco.dataset.reco) || 0) + 1);
@@ -504,10 +506,18 @@ function recommendations() {
   const rank = d => d.category === 'Drinks' ? 0 : d.id === 'gulab-jamun' ? 1 : d.category === 'Breads' ? 2 : 3;
   return pool.sort((a, b) => rank(a) - rank(b)).slice(0, 3);
 }
+function refreshCheckoutIfOpen() {
+  if (!$('checkoutModal').classList.contains('hidden')) renderCheckout();
+}
 let thaliSeen = false;
 function renderCheckout() {
   const host = $('checkoutLines');
   const entries = cartEntries();
+  if (!entries.length) {
+    $('checkoutModal').classList.add('hidden');
+    updateCartBar();
+    return;
+  }
   let html = '<div class="thali-wrap"><div class="thali' + (entries.length > 6 ? ' thali-many' : '') + (thaliSeen ? '' : ' animate') + '">';
   entries.forEach((e, i) => {
     const face = e.dish.img
@@ -520,16 +530,24 @@ function renderCheckout() {
   html += '<p class="packing-sub">Packing is asked for each item that can be packed. Normal packing and delivery is charged once per order.</p>';
   entries.forEach(e => {
     const choice = itemPacking[e.dish.id] === 'plates' ? 'plates' : 'normal';
-    html += '<div class="co-row"><div class="co-main"><span class="co-name">' + escapeHtml(e.dish.name) + (e.qty > 1 ? ' \u00D7 ' + e.qty : '') + '</span>' +
+    html += '<div class="co-row"><div class="co-main"><span class="co-name">' + escapeHtml(e.dish.name) + '</span>' +
       (isPackable(e.dish)
         ? '<span class="pack-toggle" data-id="' + e.dish.id + '"><button type="button" data-pack="normal" class="' + (choice === 'normal' ? 'on' : '') + '">Normal</button><button type="button" data-pack="plates" class="' + (choice === 'plates' ? 'on' : '') + '">Plates ' + rs(packingPrices.platesPerItem) + '</button></span>'
         : '<small class="co-nopack">No packing needed</small>') +
-      '</div><span class="co-price">' + rs(e.dish.price * e.qty) + '</span></div>';
+      '</div><div class="co-side"><span class="co-top"><span class="co-price">' + rs(e.dish.price * e.qty) + '</span>' +
+      '<button class="co-remove" data-remove="' + e.dish.id + '" type="button" aria-label="Remove ' + escapeHtml(e.dish.name) + '">\u00D7</button></span>' +
+      '<div class="stepper small"><button data-dec="' + e.dish.id + '" type="button">\u2212</button><span>' + e.qty + '</span><button data-inc="' + e.dish.id + '" type="button">+</button></div></div></div>';
   });
   host.innerHTML = html;
   thaliSeen = true;
   host.querySelectorAll('.pack-toggle button').forEach(b => b.addEventListener('click', () => {
     itemPacking[b.parentElement.dataset.id] = b.dataset.pack;
+    renderCheckout();
+  }));
+  host.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => {
+    cart.delete(b.dataset.remove);
+    delete itemPacking[b.dataset.remove];
+    renderMenu();
     renderCheckout();
   }));
   const recos = recommendations();
@@ -722,16 +740,34 @@ const STAGE_META = {
   'Placed': { pill: 'Received', title: 'Order placed', sub: 'We have sent it to the kitchen', seg: 1 },
   'Accepted': { pill: 'Accepted', title: 'Food accepted', sub: 'The kitchen has accepted your order', seg: 2 },
   'Preparing': { pill: 'Cooking', title: 'Cooking', sub: 'Your food is being cooked fresh', seg: 3 },
-  'Out for delivery': { pill: 'On the way', title: 'Picked up', sub: 'Your order is on the way to you', seg: 4 },
-  'Delivered': { pill: 'Delivered', title: 'Delivered', sub: 'Enjoy your meal', seg: 5 }
+  'Ready': { pill: 'Ready', title: 'Food ready', sub: 'Your food is ready. The delivery partner will pick it up shortly', seg: 4 },
+  'Out for delivery': { pill: 'On the way', title: 'Picked up', sub: 'Your order is on the way to you', seg: 5 },
+  'Delivered': { pill: 'Delivered', title: 'Delivered', sub: 'Enjoy your meal', seg: 6 }
 };
 function stageMeta(status) { return STAGE_META[status] || STAGE_META['Placed']; }
+const SCOOTY_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.8" cy="17.6" r="2.3"/><circle cx="18.4" cy="17.6" r="2.3"/><path d="M5.8 17.6h6.6M12.4 17.6l-1.7-5.4H8.4M10.7 12.2h3.2l2.2 3.6M13.9 12.2l1.9-5.6h2.1"/></svg>';
+/* The stage visual follows the journey Sam asked for: while
+ * cooking, a pot with rising steam; when ready, a serving dome;
+ * when picked and on the way, the delivery scooty; at the end, a
+ * simple green tick. */
+function stageVisual(status) {
+  if (status === 'Preparing') {
+    return '<span class="cook-pot"><span class="steam s1"></span><span class="steam s2"></span><span class="steam s3"></span><span class="pot-lid"></span><span class="pot-body"></span></span>';
+  }
+  if (status === 'Ready') {
+    return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 15.5a8 8 0 0 1 16 0"/><path d="M2.5 19.5h19"/><path d="M12 7.5V6"/><circle cx="12" cy="4.8" r="1.1"/></svg>';
+  }
+  if (status === 'Out for delivery') return '<span class="stage-scooty">' + SCOOTY_SVG + '</span>';
+  if (status === 'Delivered') {
+    return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M8.4 12.4l2.5 2.5 4.8-5.4"/></svg>';
+  }
+  return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3h12v18l-2-1.6L14 21l-2-1.6L10 21l-2-1.6L6 21z"/><path d="M9 8h6M9 12h6"/></svg>';
+}
 function stageBanner(o) {
   const m = stageMeta(o.status);
   let segs = '';
-  for (let i = 1; i <= 5; i++) segs += '<span class="seg' + (i <= m.seg ? ' on' : '') + '"></span>';
-  return '<div class="stage-banner"><div class="stage-icon">' +
-    '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3h12v18l-2-1.6L14 21l-2-1.6L10 21l-2-1.6L6 21z"/><path d="M9 8h6M9 12h6"/></svg>' +
+  for (let i = 1; i <= 6; i++) segs += '<span class="seg' + (i <= m.seg ? ' on' : '') + '"></span>';
+  return '<div class="stage-banner"><div class="stage-icon">' + stageVisual(o.status) +
     '</div><div class="stage-text"><div class="stage-title">' + m.title + '</div>' +
     '<div class="stage-sub">' + m.sub + '</div><div class="seg-bar">' + segs + '</div></div></div>';
 }
@@ -788,21 +824,107 @@ function agoLabel(iso) {
   if (secs < 60) return secs + ' seconds ago';
   return Math.round(secs / 60) + ' min ago';
 }
+/* Time left comes from the live distance: a delivery partner in
+ * this area covers roughly 20 km in an hour, so the minutes left
+ * are the distance divided by about 333 metres per minute. */
+function etaLabel(m) {
+  if (m === null || m === undefined) return '';
+  if (m <= 100) return 'Arriving now';
+  const mins = Math.max(1, Math.ceil(m / 333));
+  return 'About ' + mins + (mins === 1 ? ' min' : ' mins') + ' left';
+}
+function wX(lng, w) { return (lng + 180) / 360 * w; }
+function wY(lat, w) {
+  const sn = Math.sin(lat * Math.PI / 180);
+  return (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * w;
+}
+/* The live track map: real map tiles under two pins, the delivery
+ * partner and the customer's own point, fitted so both are seen. */
+function paintTrackMap() {
+  const el = $('trackMap');
+  if (!el) return;
+  const rLat = parseFloat(el.dataset.rlat), rLng = parseFloat(el.dataset.rlng);
+  if (!Number.isFinite(rLat) || !Number.isFinite(rLng)) return;
+  const hLat = parseFloat(el.dataset.hlat), hLng = parseFloat(el.dataset.hlng);
+  const hasHome = Number.isFinite(hLat) && Number.isFinite(hLng);
+  const W = el.clientWidth, H = el.clientHeight;
+  if (!W || !H) return;
+  let z = 16;
+  if (hasHome) {
+    while (z > 11) {
+      const w = 256 * Math.pow(2, z);
+      if (Math.abs(wX(rLng, w) - wX(hLng, w)) <= W - 120 && Math.abs(wY(rLat, w) - wY(hLat, w)) <= H - 120) break;
+      z--;
+    }
+  }
+  const w = 256 * Math.pow(2, z);
+  const rx = wX(rLng, w), ry = wY(rLat, w);
+  const cx = hasHome ? (rx + wX(hLng, w)) / 2 : rx;
+  const cy = hasHome ? (ry + wY(hLat, w)) / 2 : ry;
+  const route = el.querySelector('.track-route');
+  if (route) {
+    route.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    const line = route.querySelector('line');
+    if (hasHome) {
+      line.setAttribute('x1', rx - (cx - W / 2)); line.setAttribute('y1', ry - (cy - H / 2));
+      line.setAttribute('x2', wX(hLng, w) - (cx - W / 2)); line.setAttribute('y2', wY(hLat, w) - (cy - H / 2));
+      line.style.display = '';
+    } else { line.style.display = 'none'; }
+  }
+  const tiles = el.querySelector('.track-tiles');
+  let html = '';
+  const x0 = Math.floor((cx - W / 2) / 256), x1 = Math.floor((cx + W / 2) / 256);
+  const y0 = Math.floor((cy - H / 2) / 256), y1 = Math.floor((cy + H / 2) / 256);
+  const maxT = Math.pow(2, z);
+  for (let tx = x0; tx <= x1; tx++) {
+    for (let ty = y0; ty <= y1; ty++) {
+      if (ty < 0 || ty >= maxT) continue;
+      const wrapped = ((tx % maxT) + maxT) % maxT;
+      html += '<img alt="" draggable="false" src="/api/tiles/' + z + '/' + wrapped + '/' + ty + '.png" style="left:' + (tx * 256 - (cx - W / 2)) + 'px; top:' + (ty * 256 - (cy - H / 2)) + 'px">';
+    }
+  }
+  tiles.innerHTML = html;
+  const riderPin = el.querySelector('.rider-pin');
+  riderPin.style.left = (rx - (cx - W / 2)) + 'px';
+  riderPin.style.top = (ry - (cy - H / 2)) + 'px';
+  if (hasHome) {
+    const homePin = el.querySelector('.home-pin');
+    homePin.style.left = (wX(hLng, w) - (cx - W / 2)) + 'px';
+    homePin.style.top = (wY(hLat, w) - (cy - H / 2)) + 'px';
+  }
+}
 function riderBlock(o) {
   if (o.status !== 'Out for delivery' || !o.rider) return '';
   const r = o.rider;
   if (!r.sharing) {
-    return '<div class="rider-box"><div class="rider-title">Rider location</div>' +
-      '<p>Your order is out for delivery. The rider has not started live location yet.</p></div>';
+    return '<div class="rider-sheet flat"><div class="rider-sheet-top"><span class="scooty-badge big">' + SCOOTY_SVG + '</span>' +
+      '<span class="rider-head"><span class="rider-title">Picked up</span>' +
+      '<span class="rider-stage">Your food is ready and your delivery partner has picked it up.</span></span></div>' +
+      '<p class="rider-updated">Live location starts in a moment. This page refreshes on its own.</p></div>';
   }
   const stageLine = r.stage === 'reached'
     ? 'Your rider has reached your area. Please be ready at your gate.'
     : r.stage === 'nearby' ? 'Your rider is nearby.' : 'Your rider is on the way.';
   const dist = fmtDistance(r.distanceMeters);
-  return '<div class="rider-box live"><div class="rider-title">Your rider is live</div>' +
-    '<p class="rider-stage">' + stageLine + '</p>' +
+  const eta = etaLabel(r.distanceMeters);
+  const hasHome = !!(o.point && Number.isFinite(o.point.lat) && Number.isFinite(o.point.lng));
+  const map = (r.lat !== null && r.lat !== undefined)
+    ? '<div class="track-map" id="trackMap" data-rlat="' + r.lat + '" data-rlng="' + r.lng + '"' +
+      (hasHome ? ' data-hlat="' + o.point.lat + '" data-hlng="' + o.point.lng + '"' : '') +
+      '><div class="track-tiles"></div>' +
+      '<svg class="track-route"><line stroke="#c9a24b" stroke-width="3.5" stroke-dasharray="8 6" stroke-linecap="round" opacity="0.95"/></svg>' +
+      '<div class="track-pin rider-pin"><span class="scooty-badge">' + SCOOTY_SVG + '</span><span class="pin-label">Delivery partner</span></div>' +
+      (hasHome ? '<div class="track-pin home-pin"><span class="pin-dot gold"></span><span class="pin-label">You</span></div>' : '') +
+      '</div>'
+    : '';
+  return '<div class="track-wrap">' + map +
+    '<div class="rider-sheet">' +
+    '<div class="rider-sheet-top"><span class="rider-avatar">D</span><span class="rider-head"><span class="rider-title">Order on the way</span>' +
+    '<span class="rider-stage">' + stageLine + '</span></span></div>' +
+    (eta ? '<p class="rider-eta">' + eta + '</p>' : '') +
     (dist ? '<p class="rider-dist">' + dist + '</p>' : '<p>Live location is on. Distance needs your saved location point.</p>') +
-    '<p class="rider-updated">Location updated ' + agoLabel(r.updatedAt) + '. This page refreshes on its own.</p></div>';
+    '<p class="rider-updated">Location updated ' + agoLabel(r.updatedAt) + '. This page refreshes on its own.</p>' +
+    '</div></div>';
 }
 function renderTrack(o) {
   const lines = o.items.map(i =>
@@ -815,6 +937,7 @@ function renderTrack(o) {
     '<button class="btn-ghost" id="trackRefreshBtn" type="button">Refresh status</button>';
   $('trackResult').classList.remove('hidden');
   $('trackRefreshBtn').addEventListener('click', () => trackOrder());
+  requestAnimationFrame(paintTrackMap);
   manageTrackTimer(o.status);
 }
 

@@ -521,3 +521,47 @@ input:focus, textarea:focus { outline: none; border-color: rgba(231, 200, 127, 0
 .seg-bar { display: flex; gap: 6px; margin-top: 12px; }
 .seg-bar .seg { flex: 1; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.16); }
 .seg-bar .seg.on { background: #35d465; }
+
+/* Checkout row side: price, remove and quantity stepper */
+.co-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.co-top { display: flex; align-items: center; gap: 8px; }
+.co-remove { width: 24px; height: 24px; border-radius: 50%; border: 1px solid rgba(232,217,174,0.45); background: transparent; color: var(--cream); font-size: 15px; line-height: 1; cursor: pointer; padding: 0; }
+.co-remove:active { background: rgba(255,255,255,0.12); }
+
+/* Live track: map with the delivery partner pin, and the floating
+ * sheet below it showing the order on the way, Zomato style. */
+.track-wrap { margin: 12px 0 4px; }
+.track-map { position: relative; height: 250px; border-radius: 18px; overflow: hidden; background: #0d2f20; border: 1px solid rgba(201,162,75,0.4); }
+.track-tiles img { position: absolute; width: 256px; height: 256px; }
+.track-pin { position: absolute; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; pointer-events: none; z-index: 2; }
+.pin-dot { width: 16px; height: 16px; border-radius: 50%; background: #2fbf71; border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.45); animation: pinPulse 1.8s ease-out infinite; }
+.pin-dot.gold { background: var(--gold); animation: none; }
+@keyframes pinPulse { 0% { box-shadow: 0 0 0 0 rgba(47,191,113,0.5); } 100% { box-shadow: 0 0 0 14px rgba(47,191,113,0); } }
+.pin-label { margin-top: 4px; background: rgba(10,26,18,0.88); color: var(--cream); font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.rider-sheet { position: relative; margin: -30px 10px 0; background: linear-gradient(160deg, #17573a, #103d29); border: 1px solid rgba(201,162,75,0.45); border-radius: 16px; padding: 14px 16px; box-shadow: 0 14px 30px rgba(0,0,0,0.4); }
+.rider-sheet-top { display: flex; align-items: center; gap: 11px; }
+.rider-avatar { width: 42px; height: 42px; border-radius: 50%; background: var(--gold); color: #231a05; display: grid; place-items: center; font-family: "Fraunces", Georgia, serif; font-size: 19px; font-weight: 700; flex: none; }
+.rider-head { display: flex; flex-direction: column; }
+.rider-sheet .rider-title { font-size: 16.5px; font-weight: 800; color: var(--cream); }
+.rider-sheet .rider-stage { font-size: 13px; color: var(--gold-light); }
+.rider-eta { font-family: "Fraunces", Georgia, serif; font-size: 25px; font-weight: 700; color: var(--cream); margin: 10px 0 0; }
+.rider-sheet .rider-dist { margin: 2px 0 0; font-size: 13.5px; color: var(--cream); }
+.rider-sheet .rider-updated { margin: 6px 0 0; font-size: 12px; color: rgba(247,240,223,0.6); }
+
+/* Journey visuals in the stage banner */
+.cook-pot { position: relative; width: 38px; height: 34px; display: block; }
+.pot-body { position: absolute; left: 3px; right: 3px; bottom: 2px; height: 15px; background: #eafff2; border-radius: 4px 4px 9px 9px; opacity: 0.95; }
+.pot-lid { position: absolute; left: 1px; right: 1px; bottom: 18px; height: 4px; border-radius: 3px; background: #eafff2; }
+.steam { position: absolute; bottom: 25px; width: 4px; height: 9px; border-radius: 4px; background: rgba(255,255,255,0.9); animation: steamUp 1.6s ease-in-out infinite; }
+.steam.s1 { left: 8px; } .steam.s2 { left: 17px; animation-delay: 0.35s; } .steam.s3 { left: 26px; animation-delay: 0.7s; }
+@keyframes steamUp { 0% { transform: translateY(3px) scaleY(0.6); opacity: 0; } 40% { opacity: 0.95; } 100% { transform: translateY(-4px) scaleY(1.15); opacity: 0; } }
+.stage-scooty { display: block; animation: scootyBob 1.4s ease-in-out infinite; }
+@keyframes scootyBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2.5px); } }
+
+/* Scooty badge on the live map and the picked card */
+.scooty-badge { width: 37px; height: 37px; border-radius: 50%; background: #fff; display: grid; place-items: center; color: #0f4426; box-shadow: 0 3px 10px rgba(0,0,0,0.45); border: 2px solid #c9a24b; }
+.scooty-badge svg { width: 24px; height: 24px; }
+.scooty-badge.big { width: 46px; height: 46px; flex: none; }
+.scooty-badge.big svg { width: 29px; height: 29px; }
+.track-route { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+.rider-sheet.flat { margin: 12px 0 0; }

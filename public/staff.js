@@ -9,8 +9,8 @@ let pin = sessionStorage.getItem('desiPin') || '';
 let role = '';
 const $ = id => document.getElementById(id);
 const rs = n => 'Rs ' + n;
-const FLOW = ['Placed', 'Accepted', 'Preparing', 'Out for delivery', 'Delivered'];
-const NEXT_LABEL = { 'Accepted': 'Accept order', 'Preparing': 'Start cooking', 'Out for delivery': 'Mark picked up', 'Delivered': 'Mark delivered' };
+const FLOW = ['Placed', 'Accepted', 'Preparing', 'Ready', 'Out for delivery', 'Delivered'];
+const NEXT_LABEL = { 'Accepted': 'Accept order', 'Preparing': 'Start cooking', 'Ready': 'Mark ready', 'Out for delivery': 'Mark picked up', 'Delivered': 'Mark delivered' };
 const ROLE_TABS = {
   kitchen: [ ['orders', 'Orders'], ['inventory', 'Inventory'] ],
   owner: [ ['dashboard', 'Dashboard'], ['orders', 'Orders'], ['inventory', 'Inventory'], ['menu', 'Menu timings'], ['settings', 'Settings'] ]
@@ -88,7 +88,7 @@ function showTab(name) {
 /* ---------- dashboard (owner) ---------- */
 async function loadDashboard() {
   const data = await api('/api/staff/dashboard');
-  const waiting = (data.byStatus['Placed'] || 0) + (data.byStatus['Accepted'] || 0) + (data.byStatus['Preparing'] || 0) + (data.byStatus['Out for delivery'] || 0);
+  const waiting = (data.byStatus['Placed'] || 0) + (data.byStatus['Accepted'] || 0) + (data.byStatus['Preparing'] || 0) + (data.byStatus['Ready'] || 0) + (data.byStatus['Out for delivery'] || 0);
   $('statGrid').innerHTML =
     '<div class="stat-card"><span class="stat-num">' + data.ordersToday + '</span><span class="stat-label">Orders today</span></div>' +
     '<div class="stat-card"><span class="stat-num">' + rs(data.salesToday) + '</span><span class="stat-label">Sales today</span></div>' +
@@ -221,12 +221,12 @@ async function loadInventory() {
       '<span class="stock-name">' + escapeHtml(ing.name) + '</span>' +
       '<span class="stock-qty">' + ing.stock + ' ' + ing.unit + '</span>' +
       (ing.lowStock ? '<span class="low-tag">Low stock</span>' : '') +
+      '<span class="stock-add"><input type="number" min="1" placeholder="Add qty" id="add-' + ing.id + '">' +
+      '<button class="btn-ghost" data-addstock="' + ing.id + '">Add stock</button>' +
       (owner
-        ? '<span class="stock-add"><input type="number" min="1" placeholder="Add qty" id="add-' + ing.id + '">' +
-          '<button class="btn-ghost" data-addstock="' + ing.id + '">Add stock</button>' +
-          '<input type="number" min="0" placeholder="Low at" id="low-' + ing.id + '" value="' + ing.lowAt + '" title="Low stock level">' +
-          '<button class="btn-ghost" data-setlow="' + ing.id + '">Set level</button></span>'
-        : '');
+        ? '<input type="number" min="0" placeholder="Low at" id="low-' + ing.id + '" value="' + ing.lowAt + '" title="Low stock level">' +
+          '<button class="btn-ghost" data-setlow="' + ing.id + '">Set level</button>'
+        : '') + '</span>';
     host.appendChild(row);
   }
   const chost = $('consumptionList');
