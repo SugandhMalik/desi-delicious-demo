@@ -16,7 +16,10 @@ let lastOrderId = null;
 /* Packing prices come from the outlet settings on the server.
  * These defaults match the seeded settings and are replaced as
  * soon as the settings load. Both options include delivery. */
-let packingPrices = { normalDelivery: 10, platesDelivery: 20 };
+let packingPrices = { normalDelivery: 10, platesDelivery: 20, platesPerItem: 20 };
+/* Packing is chosen per item at checkout: dishId -> 'plates'.
+ * Anything not listed here takes normal packing. */
+let itemPacking = {};
 try { customer = JSON.parse(localStorage.getItem('desiCustomer') || 'null'); } catch (e) { customer = null; }
 try { authToken = localStorage.getItem('desiToken') || null; } catch (e) { authToken = null; }
 
@@ -484,17 +487,14 @@ function updateCartBar() {
   $('cartCount').textContent = count + (count === 1 ? ' item' : ' items');
   $('cartTotal').textContent = rs(itemsTotal());
 }
-function packingChoice() {
-  const el = document.querySelector('input[name="packing"]:checked');
-  return el ? el.value : 'normal';
+/* Drinks are served in cups and carried as they are, so packing
+ * is only asked for the items that can be packed. */
+function isPackable(d) { return d.category !== 'Drinks'; }
+function platesItems() {
+  return cartEntries().filter(e => isPackable(e.dish) && itemPacking[e.dish.id] === 'plates');
 }
 function packingCharge() {
-  const t = packingChoice();
-  if (t === 'platespack') return packingPrices.platesDelivery;
-  return packingPrices.normalDelivery;
-}
-function packingName() {
-  return packingChoice() === 'platespack' ? 'Plates and proper packing, with delivery' : 'Normal packing and delivery';
+  return packingPrices.normalDelivery + packingPrices.platesPerItem * platesItems().length;
 }
 /* Recommendations: available dishes that go well with the order
  * and are not already in it. Drinks and sweets first, then breads. */
@@ -504,25 +504,34 @@ function recommendations() {
   const rank = d => d.category === 'Drinks' ? 0 : d.id === 'gulab-jamun' ? 1 : d.category === 'Breads' ? 2 : 3;
   return pool.sort((a, b) => rank(a) - rank(b)).slice(0, 3);
 }
+let thaliSeen = false;
 function renderCheckout() {
   const host = $('checkoutLines');
-  host.innerHTML = '';
-  const stage = document.createElement('div');
-  stage.className = 'plates-stage';
-  cartEntries().forEach((e, i) => {
-    const unit = document.createElement('div');
-    unit.className = 'plate-unit';
-    unit.style.animationDelay = (i * 0.13) + 's';
+  const entries = cartEntries();
+  let html = '<div class="thali-wrap"><div class="thali' + (entries.length > 6 ? ' thali-many' : '') + (thaliSeen ? '' : ' animate') + '">';
+  entries.forEach((e, i) => {
     const face = e.dish.img
       ? '<img src="/assets/dishes/' + e.dish.img + '" alt="">'
-      : '<span class="plate-initial">' + escapeHtml(e.dish.name.charAt(0)) + '</span>';
-    unit.innerHTML = '<div class="plate">' + face +
-      (e.qty > 1 ? '<span class="plate-qty">× ' + e.qty + '</span>' : '') + '</div>' +
-      '<div class="plate-name">' + escapeHtml(e.dish.name) + '</div>' +
-      '<div class="plate-price">' + rs(e.dish.price * e.qty) + '</div>';
-    stage.appendChild(unit);
+      : '<span class="thali-initial">' + escapeHtml(e.dish.name.charAt(0)) + '</span>';
+    html += '<div class="thali-item" style="animation-delay:' + (i * 0.12) + 's">' + face +
+      (e.qty > 1 ? '<span class="thali-qty">\u00D7 ' + e.qty + '</span>' : '') + '</div>';
   });
-  host.appendChild(stage);
+  html += '</div><p class="thali-cap">Your thali, all your dishes together</p></div>';
+  html += '<p class="packing-sub">Packing is asked for each item that can be packed. Normal packing and delivery is charged once per order.</p>';
+  entries.forEach(e => {
+    const choice = itemPacking[e.dish.id] === 'plates' ? 'plates' : 'normal';
+    html += '<div class="co-row"><div class="co-main"><span class="co-name">' + escapeHtml(e.dish.name) + (e.qty > 1 ? ' \u00D7 ' + e.qty : '') + '</span>' +
+      (isPackable(e.dish)
+        ? '<span class="pack-toggle" data-id="' + e.dish.id + '"><button type="button" data-pack="normal" class="' + (choice === 'normal' ? 'on' : '') + '">Normal</button><button type="button" data-pack="plates" class="' + (choice === 'plates' ? 'on' : '') + '">Plates ' + rs(packingPrices.platesPerItem) + '</button></span>'
+        : '<small class="co-nopack">No packing needed</small>') +
+      '</div><span class="co-price">' + rs(e.dish.price * e.qty) + '</span></div>';
+  });
+  host.innerHTML = html;
+  thaliSeen = true;
+  host.querySelectorAll('.pack-toggle button').forEach(b => b.addEventListener('click', () => {
+    itemPacking[b.parentElement.dataset.id] = b.dataset.pack;
+    renderCheckout();
+  }));
   const recos = recommendations();
   if (recos.length) {
     $('recoBox').innerHTML = '<h3 class="packing-title">Goes well with your order</h3>' +
@@ -535,9 +544,11 @@ function renderCheckout() {
 function renderBill() {
   const items = itemsTotal();
   const pack = packingCharge();
+  const plated = platesItems().length;
   $('billBox').innerHTML =
     '<div class="line-row"><span>Items total</span><span>' + rs(items) + '</span></div>' +
-    '<div class="line-row"><span>' + packingName() + '</span><span>' + rs(pack) + '</span></div>' +
+    '<div class="line-row"><span>Normal packing and delivery</span><span>' + rs(packingPrices.normalDelivery) + '</span></div>' +
+    (plated ? '<div class="line-row"><span>Plates packing (' + plated + (plated === 1 ? ' item' : ' items') + ')</span><span>' + rs(packingPrices.platesPerItem * plated) + '</span></div>' : '') +
     '<div class="line-row bill-total"><span>Total</span><span>' + rs(items + pack) + '</span></div>';
   $('placeOrderBtn').textContent = 'Pay ' + rs(items + pack) + ' and confirm order';
 }
@@ -555,12 +566,12 @@ $('viewCartBtn').addEventListener('click', () => {
     ? 'Location saved. You can follow your rider live once your order leaves.'
     : 'Your location also lets you follow your rider live.';
   $('orderError').textContent = '';
+  thaliSeen = false;
   renderCheckout();
   $('checkoutModal').classList.remove('hidden');
   if (!pendingLoc) captureLocation($('coLocStatus'));
 });
 $('closeCheckoutBtn').addEventListener('click', () => $('checkoutModal').classList.add('hidden'));
-document.querySelectorAll('input[name="packing"]').forEach(r => r.addEventListener('change', renderBill));
 
 /* Pay to confirm, Razorpay test mode like the Demo. The order is
  * created as Payment pending; it is confirmed only after the
@@ -649,7 +660,7 @@ $('placeOrderBtn').addEventListener('click', async () => {
   const payload = {
     customer: orderCustomer,
     items: entries.map(e => ({ dishId: e.dish.id, qty: e.qty })),
-    packing: { type: packingChoice() }
+    packing: { type: 'peritem', platesItems: platesItems().map(e => e.dish.id) }
   };
   $('placeOrderBtn').disabled = true;
   $('orderError').textContent = '';
@@ -687,15 +698,13 @@ async function loadSettings() {
   const data = await res.json();
   const s = data.settings;
   if (!s) return;
-  if (s.packing) packingPrices = { normalDelivery: s.packing.normalDelivery ?? 10, platesDelivery: s.packing.platesDelivery ?? 20 };
+  if (s.packing) packingPrices = { normalDelivery: s.packing.normalDelivery ?? 10, platesDelivery: s.packing.platesDelivery ?? 20, platesPerItem: s.packing.platesPerPlate ?? 20 };
   if (Array.isArray(s.deliveryPhones) && s.deliveryPhones.length) {
     $('deliveryLine').innerHTML = 'Home delivery ' + s.deliveryPhones.map(p => '<strong>' + escapeHtml(p) + '</strong>').join(' &#8226; ');
   }
   if (s.tagline) document.querySelector('.tagline').textContent = s.tagline;
   if (s.mealsLine) document.querySelector('.brand-meals').textContent = s.mealsLine;
   if (s.locationLine) document.querySelector('.hero-eyebrow').textContent = s.locationLine;
-  $('packNormalPrice').textContent = 'Rs ' + packingPrices.normalDelivery;
-  $('packPlatesPrice').textContent = 'Rs ' + packingPrices.platesDelivery;
 }
 
 /* ---------- track your order ---------- */

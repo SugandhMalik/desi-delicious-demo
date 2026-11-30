@@ -473,19 +473,32 @@ input:focus, textarea:focus { outline: none; border-color: rgba(231, 200, 127, 0
 .my-order-row { align-items: center; gap: 8px; }
 .my-order-row .btn-ghost { flex: none; }
 
-/* Checkout plates: each dish the guest added lands on its own
- * plate, and the plates keep adding up as the order grows. */
-.plates-stage { display: flex; flex-wrap: wrap; gap: 18px 12px; justify-content: center; padding: 16px 0 20px; }
-.plate-unit { width: 104px; text-align: center; animation: plateUp 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+/* Checkout thali: every dish in the order sits together on one
+ * thali, bowl by bowl, instead of a separate plate per dish. */
+.thali-wrap { text-align: center; padding: 14px 0 4px; }
+.thali { position: relative; width: min(318px, 82vw); aspect-ratio: 1; margin: 0 auto; border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, #1e6a44 0%, #14402e 62%, #0d2f20 100%);
+  border: 9px solid #c9a24b; box-shadow: inset 0 0 0 5px rgba(201,162,75,0.35), inset 0 12px 30px rgba(0,0,0,0.45), 0 14px 30px rgba(0,0,0,0.35);
+  display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 9px; padding: 40px; box-sizing: border-box; }
+.thali-item { position: relative; width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center;
+  background: radial-gradient(circle at 35% 30%, #fdf6df, #e8d9ae 75%); box-shadow: 0 3px 8px rgba(0,0,0,0.35), inset 0 -3px 6px rgba(0,0,0,0.18); }
+.thali-many .thali-item { width: 62px; height: 62px; }
+.thali.animate .thali-item { animation: plateUp 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
 @keyframes plateUp { from { opacity: 0; transform: translateY(26px) scale(0.7); } to { opacity: 1; transform: translateY(0) scale(1); } }
-.plate { position: relative; width: 96px; height: 96px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center;
-  background: radial-gradient(circle at 50% 40%, #ffffff 0 52%, #efeee4 60%, #d9d6c6 82%, #bcb8a6 100%);
-  box-shadow: 0 12px 22px rgba(0,0,0,0.38), inset 0 2px 5px rgba(255,255,255,0.85), inset 0 -6px 12px rgba(0,0,0,0.12); }
-.plate img { width: 70px; height: 70px; border-radius: 50%; object-fit: cover; box-shadow: 0 2px 8px rgba(0,0,0,0.25); }
-.plate-initial { width: 70px; height: 70px; border-radius: 50%; display: grid; place-items: center; background: #14402e; color: var(--gold-light); font-family: "Fraunces", Georgia, serif; font-size: 27px; }
-.plate-qty { position: absolute; right: -2px; bottom: 4px; background: var(--gold); color: #231a05; font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 999px; box-shadow: 0 3px 8px rgba(0,0,0,0.3); }
-.plate-name { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--cream); line-height: 1.25; }
-.plate-price { font-size: 12.5px; color: var(--gold-light); margin-top: 2px; }
+.thali-item img { width: 58px; height: 58px; border-radius: 50%; object-fit: cover; }
+.thali-many .thali-item img { width: 48px; height: 48px; }
+.thali-initial { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: #14402e; color: var(--gold-light); font-family: "Fraunces", Georgia, serif; font-size: 24px; }
+.thali-many .thali-initial { width: 48px; height: 48px; font-size: 20px; }
+.thali-qty { position: absolute; right: -3px; bottom: 2px; background: var(--gold); color: #231a05; font-size: 11.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; box-shadow: 0 3px 8px rgba(0,0,0,0.3); }
+.thali-cap { margin: 10px 0 2px; font-size: 13px; color: var(--gold-light); font-weight: 700; letter-spacing: 0.02em; }
+.co-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px dashed rgba(232,217,174,0.25); }
+.co-main { display: flex; flex-direction: column; gap: 6px; }
+.co-name { font-size: 14.5px; font-weight: 700; color: var(--cream); }
+.co-price { font-size: 14px; font-weight: 700; color: var(--cream); white-space: nowrap; }
+.co-nopack { font-size: 12px; color: rgba(247,240,223,0.55); }
+.pack-toggle { display: inline-flex; background: rgba(255,255,255,0.07); border: 1px solid rgba(201,162,75,0.4); border-radius: 999px; padding: 2px; gap: 2px; width: fit-content; }
+.pack-toggle button { border: 0; background: transparent; color: var(--cream); font-size: 12px; font-weight: 700; padding: 4px 11px; border-radius: 999px; cursor: pointer; }
+.pack-toggle button.on { background: var(--gold); color: #231a05; }
 
 /* My Orders cards and the stage banner, PerfectManus Demo style:
  * order number with a stage pill, item lines, then a green banner

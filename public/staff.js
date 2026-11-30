@@ -173,7 +173,7 @@ function orderCard(o) {
     ? '<div class="order-meta">Payment: waiting for the customer to pay online</div>'
     : o.paymentStatus === 'paid' ? '<div class="order-meta">Payment: paid online</div>' : '';
   const items = o.items.map(i =>
-    '<div><span>' + escapeHtml(i.name) + ' × ' + i.qty + '</span><span>' + rs(i.lineTotal) + '</span></div>').join('');
+    '<div><span>' + escapeHtml(i.name) + ' × ' + i.qty + (i.packing === 'plates' ? '<span class="pack-tag">Plates packing</span>' : '') + '</span><span>' + rs(i.lineTotal) + '</span></div>').join('');
   const waBtn = o.status !== 'Delivered'
     ? '<a class="btn-whatsapp" href="' + escapeHtml(o.whatsappUrl || '#') + '" target="_blank" rel="noopener">Send delivery details on WhatsApp</a>'
     : '';

@@ -148,3 +148,5 @@ input:focus { outline: none; border-color: rgba(231,200,127,0.82); box-shadow: 0
   box-shadow: 0 0 0 5px rgba(53, 168, 107, 0.2); flex: none;
 }
 .rider-seen { color: var(--sage); }
+
+.pack-tag { background: #c9a24b; color: #231a05; font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 999px; margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
