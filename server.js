@@ -28,7 +28,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const STATE_FILE = process.env.DESI_STATE_FILE || '';
 
 const ROLES = { '2345': 'kitchen', '1234': 'owner' };
-const ORDER_FLOW = ['Placed', 'Accepted', 'Preparing', 'Out for delivery', 'Delivered'];
+const ORDER_FLOW = ['Placed', 'Accepted', 'Preparing', 'Ready', 'Out for delivery', 'Delivered'];
 /* Words the customer sees for each staff status, in Sam's terms:
  * the restaurant accepts, then the delivery guy picks up. */
 const CUSTOMER_STATUS_LABEL = {
@@ -36,6 +36,7 @@ const CUSTOMER_STATUS_LABEL = {
   'Placed': 'Order placed',
   'Accepted': 'Food accepted',
   'Preparing': 'Cooking',
+  'Ready': 'Ready',
   'Out for delivery': 'Picked up',
   'Delivered': 'Delivered'
 };
@@ -652,9 +653,11 @@ function trackOrder(req, res, url) {
    * point the customer shared at order time, when they shared one. */
   let rider = null;
   if (order.status === 'Out for delivery') {
-    rider = { sharing: !!(order.rider && order.rider.lat !== null), updatedAt: null, distanceMeters: null, stage: 'waiting' };
+    rider = { sharing: !!(order.rider && order.rider.lat !== null), updatedAt: null, distanceMeters: null, stage: 'waiting', lat: null, lng: null };
     if (order.rider) {
       rider.updatedAt = order.rider.at;
+      rider.lat = order.rider.lat;
+      rider.lng = order.rider.lng;
       if (validLatLng(order.customer.lat, order.customer.lng)) {
         rider.distanceMeters = haversineMeters(order.rider.lat, order.rider.lng, order.customer.lat, order.customer.lng);
         rider.stage = rider.distanceMeters <= 100 ? 'reached' : rider.distanceMeters <= 500 ? 'nearby' : 'on_the_way';
@@ -668,7 +671,8 @@ function trackOrder(req, res, url) {
       id: order.id, status: order.status, statusLabel: CUSTOMER_STATUS_LABEL[order.status] || order.status, items: order.items,
       packingLabel: order.packingLabel, packingCharge: order.packingCharge,
       paymentStatus: order.paymentStatus || 'paid',
-      total: order.total, placedAt: order.placedAt, rider
+      total: order.total, placedAt: order.placedAt, rider,
+      point: validLatLng(order.customer.lat, order.customer.lng) ? { lat: order.customer.lat, lng: order.customer.lng } : null
     }
   });
 }
@@ -911,7 +915,9 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/staff/inventory' && req.method === 'GET') return staffInventory(res);
       const add = /^\/api\/staff\/inventory\/([\w-]+)\/add$/.exec(p);
       if (add && req.method === 'POST') {
-        if (role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can add stock' });
+        /* Both the kitchen and the owner can add stock: the kitchen
+         * side asked for the add option, since the kitchen receives
+         * the supplies. Setting low stock levels stays owner only. */
         return staffAddStock(req, res, add[1]);
       }
       const thr = /^\/api\/staff\/inventory\/([\w-]+)\/threshold$/.exec(p);
