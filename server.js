@@ -17,6 +17,7 @@
  * Staff calls carry the code in the x-desi-pin header.
  */
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -798,11 +799,42 @@ async function staffEditDish(req, res, id) {
   return sendJson(res, 200, { dish: { ...dish, startHHMM: toHHMM(dish.start), endHHMM: toHHMM(dish.end) } });
 }
 
+/* ---------------- map tiles ----------------
+ * The location picker's map tiles are served through this app
+ * itself, fetched from OpenStreetMap with a named user agent
+ * and cached in memory, so the map loads the same everywhere. */
+const tileCache = new Map();
+function serveTile(req, res, z, x, y) {
+  if (z < 14 || z > 19) { res.writeHead(400); return res.end('zoom'); }
+  const key = z + '/' + x + '/' + y;
+  const hit = tileCache.get(key);
+  if (hit) {
+    res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+    return res.end(hit);
+  }
+  const up = https.get('https://tile.openstreetmap.org/' + key + '.png',
+    { headers: { 'User-Agent': 'PerfectManus Desi Demo (hello@perfectmanus.com)' } }, upRes => {
+      if (upRes.statusCode !== 200) { upRes.resume(); res.writeHead(502); return res.end('tile'); }
+      const chunks = [];
+      upRes.on('data', c => chunks.push(c));
+      upRes.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        if (tileCache.size > 600) tileCache.clear();
+        tileCache.set(key, buf);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+        res.end(buf);
+      });
+    });
+  up.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end('tile'); });
+}
+
 /* ---------------- router ---------------- */
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
   try {
+    const tileMatch = /^\/api\/tiles\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(p);
+    if (tileMatch && req.method === 'GET') return serveTile(req, res, +tileMatch[1], +tileMatch[2], +tileMatch[3]);
     if (p === '/api/menu' && req.method === 'GET') {
       return sendJson(res, 200, { dishes: publicMenu(), nowIST: fmtTime(istMinutesNow()), dateIST: istDateKey() });
     }
