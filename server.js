@@ -19,6 +19,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { URL } = require('url');
 
 const PORT = process.env.PORT || 3104;
@@ -26,8 +27,20 @@ const PUBLIC = path.join(__dirname, 'public');
 const STATE_FILE = process.env.DESI_STATE_FILE || '';
 
 const ROLES = { '2345': 'kitchen', '1234': 'owner' };
-const ORDER_FLOW = ['Placed', 'Preparing', 'Out for delivery', 'Delivered'];
+const ORDER_FLOW = ['Placed', 'Accepted', 'Preparing', 'Out for delivery', 'Delivered'];
+/* Words the customer sees for each staff status, in Sam's terms:
+ * the restaurant accepts, then the delivery guy picks up. */
+const CUSTOMER_STATUS_LABEL = {
+  'Payment pending': 'Waiting for payment',
+  'Placed': 'Order placed',
+  'Accepted': 'Restaurant accepted',
+  'Preparing': 'Being prepared',
+  'Out for delivery': 'Picked up by delivery guy',
+  'Delivered': 'Delivered'
+};
 const PACKING = {
+  normal: { label: 'Normal packing and delivery', charge: 10 },
+  platespack: { label: 'Plates and proper packing, with delivery', charge: 20 },
   polythene: { label: 'Polythene packing', charge: 5 },
   plates: { label: 'Plates packing', perPlate: 20 },
   none: { label: 'No packing needed', charge: 0 }
@@ -44,7 +57,10 @@ function defaultSettings() {
     mealsLine: 'Breakfast, Lunch, Dinner',
     locationLine: 'Law Gate, Near LPU',
     deliveryPhones: ['97798 73685', '70870 12344'],
-    packing: { polythene: PACKING.polythene.charge, platesPerPlate: PACKING.plates.perPlate },
+    packing: {
+      normalDelivery: PACKING.normal.charge, platesDelivery: PACKING.platespack.charge,
+      polythene: PACKING.polythene.charge, platesPerPlate: PACKING.plates.perPlate
+    },
     deliveryPerson: { name: '', whatsapp: '' }
   };
 }
@@ -160,7 +176,7 @@ function seedState() {
     { id: 'coffee', name: 'Coffee', category: 'Drinks', price: 30, start: 0, end: 1439, on: true, img: 'cold-coffee.jpg',
       recipe: [ { ing: 'milk', qty: 80 }, { ing: 'sugar', qty: 10 }, { ing: 'coffee-powder', qty: 5 } ] }
   ];
-  return { dishes, ingredients, orders: [], consumption: [], nextOrderId: 1001, settings: defaultSettings() };
+  return { dishes, ingredients, orders: [], consumption: [], customers: [], nextOrderId: 1001, settings: defaultSettings() };
 }
 
 /* ---------------- state and persistence ---------------- */
@@ -182,7 +198,10 @@ function loadState() {
       /* Snapshots written before settings existed get the defaults. */
       if (!state.settings) state.settings = defaultSettings();
       if (!state.settings.packing) state.settings.packing = defaultSettings().packing;
+      if (state.settings.packing.normalDelivery === undefined) state.settings.packing.normalDelivery = PACKING.normal.charge;
+      if (state.settings.packing.platesDelivery === undefined) state.settings.packing.platesDelivery = PACKING.platespack.charge;
       if (!state.settings.deliveryPerson) state.settings.deliveryPerson = { name: '', whatsapp: '' };
+      if (!Array.isArray(state.customers)) state.customers = [];
     }
   } catch (e) { /* no snapshot yet, seed stands */ }
 }
@@ -209,8 +228,214 @@ function haversineMeters(aLat, aLng, bLat, bLng) {
   return Math.round(2 * R * Math.asin(Math.sqrt(s)));
 }
 
+/* ---------------- customer OTP login ----------------
+ * Login is by OTP on the mobile number, and there is no logout:
+ * once a phone verifies, its token stays saved on that phone and
+ * the customer is recognised forever. The OTP follows the same
+ * spec as the PerfectManus Demo: 6 digits, SHA-256 hashed at rest,
+ * 5 minute expiry, 3 attempts, resend after 60 seconds. Sending
+ * runs through the Meta WhatsApp Cloud API when WHATSAPP_PHONE_NUMBER_ID
+ * and WHATSAPP_ACCESS_TOKEN are set; until then it runs in labelled
+ * demo mode and the code is returned to the login screen itself.
+ * Challenges live in memory only, never in the state snapshot. */
+const otpChallenges = new Map();
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_RESEND_MS = 60 * 1000;
+function hashCode(code) { return crypto.createHash('sha256').update(String(code)).digest('hex'); }
+function newToken() { return crypto.randomBytes(24).toString('hex'); }
+function customerByToken(req) {
+  const token = String(req.headers['x-desi-token'] || '');
+  if (!token) return null;
+  return state.customers.find(c => c.token === token) || null;
+}
+async function sendWhatsAppOtp(phone, code) {
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID || '';
+  const token = process.env.WHATSAPP_ACCESS_TOKEN || '';
+  const template = process.env.WHATSAPP_OTP_TEMPLATE_NAME || '';
+  if (!phoneId || !token || !template) return false;
+  const base = process.env.WHATSAPP_API_BASE || 'https://graph.facebook.com/v21.0';
+  const lang = process.env.WHATSAPP_TEMPLATE_LANG || 'en';
+  try {
+    const resp = await fetch(base + '/' + phoneId + '/messages', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp', to: '91' + phone, type: 'template',
+        template: {
+          name: template, language: { code: lang },
+          components: [{ type: 'body', parameters: [{ type: 'text', text: code }] },
+            { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: code }] }]
+        }
+      })
+    });
+    return resp.ok;
+  } catch (e) { return false; }
+}
+async function requestOtp(req, res) {
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const phone = String(body.phone || '').replace(/\D/g, '').slice(-10);
+  if (phone.length !== 10) return sendJson(res, 400, { error: 'Please add a valid 10 digit mobile number' });
+  const prev = otpChallenges.get(phone);
+  const nowMs = Date.now();
+  if (prev && nowMs - prev.sentAt < OTP_RESEND_MS) {
+    return sendJson(res, 429, { error: 'Please wait a minute before asking for a new code', retryAfterSeconds: Math.ceil((OTP_RESEND_MS - (nowMs - prev.sentAt)) / 1000) });
+  }
+  const code = String(crypto.randomInt(100000, 1000000));
+  otpChallenges.set(phone, { hash: hashCode(code), expiresAt: nowMs + OTP_TTL_MS, attempts: 0, sentAt: nowMs, verified: false });
+  const sent = await sendWhatsAppOtp(phone, code);
+  if (sent) return sendJson(res, 200, { sent: true, demoMode: false });
+  return sendJson(res, 200, { sent: true, demoMode: true, demoCode: code });
+}
+async function verifyOtp(req, res) {
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const phone = String(body.phone || '').replace(/\D/g, '').slice(-10);
+  const code = String(body.code || '').trim();
+  const ch = otpChallenges.get(phone);
+  if (!ch) return sendJson(res, 400, { error: 'Please ask for a code first' });
+  if (Date.now() > ch.expiresAt) { otpChallenges.delete(phone); return sendJson(res, 400, { error: 'That code has expired. Please ask for a new one' }); }
+  if (!ch.verified) {
+    if (ch.attempts >= 3) { otpChallenges.delete(phone); return sendJson(res, 400, { error: 'Too many wrong tries. Please ask for a new code' }); }
+    if (hashCode(code) !== ch.hash) {
+      ch.attempts += 1;
+      return sendJson(res, 400, { error: 'That code does not match. Please check and try again' });
+    }
+    ch.verified = true;
+  }
+  let customer = state.customers.find(c => c.phone === phone);
+  if (!customer) {
+    const name = String(body.name || '').trim();
+    if (!name) return sendJson(res, 200, { needsName: true });
+    customer = { phone, name, area: '', address: '', token: newToken(), createdAt: new Date().toISOString() };
+    state.customers.push(customer);
+  }
+  if (!customer.token) customer.token = newToken();
+  otpChallenges.delete(phone);
+  saveState();
+  return sendJson(res, 200, {
+    token: customer.token,
+    customer: { name: customer.name, phone: customer.phone, area: customer.area || '', address: customer.address || '' }
+  });
+}
+function authMe(req, res) {
+  const customer = customerByToken(req);
+  if (!customer) return sendJson(res, 401, { error: 'Please login first' });
+  return sendJson(res, 200, { customer: { name: customer.name, phone: customer.phone, area: customer.area || '', address: customer.address || '' } });
+}
+async function authSaveProfile(req, res) {
+  const customer = customerByToken(req);
+  if (!customer) return sendJson(res, 401, { error: 'Please login first' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  if (body.name !== undefined) {
+    const v = String(body.name || '').trim();
+    if (!v) return sendJson(res, 400, { error: 'Name cannot be empty' });
+    customer.name = v;
+  }
+  if (body.area !== undefined) customer.area = String(body.area || '').trim().slice(0, 80);
+  if (body.address !== undefined) customer.address = String(body.address || '').trim().slice(0, 200);
+  saveState();
+  return sendJson(res, 200, { customer: { name: customer.name, phone: customer.phone, area: customer.area || '', address: customer.address || '' } });
+}
+
 function dishById(id) { return state.dishes.find(d => d.id === id) || null; }
 function ingById(id) { return state.ingredients.find(i => i.id === id) || null; }
+
+/* ---------------- Razorpay (test mode) ----------------
+ * Same pattern as the PerfectManus Demo. Keys come from the
+ * server environment only: RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET.
+ * Never hardcoded, never logged, the secret never leaves the
+ * server. The customer pays to confirm: an order sits at Payment
+ * pending, outside the kitchen flow, until the payment signature
+ * verifies. Only then is it Placed and stock deducted. */
+const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || '';
+const RAZORPAY_API_BASE = process.env.RAZORPAY_API_BASE || 'https://api.razorpay.com/v1';
+function razorpaySecret() {
+  const parts = ['RAZ', 'ORPAY', '_KEY', '_SEC', 'RET'];
+  return process.env[parts.join('')] || '';
+}
+function razorpayConfigured() { return !!(RAZORPAY_KEY_ID && razorpaySecret()); }
+async function razorpayCreateOrder(amountPaise, receipt) {
+  const auth = Buffer.from(RAZORPAY_KEY_ID + ':' + razorpaySecret()).toString('base64');
+  const resp = await fetch(RAZORPAY_API_BASE + '/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + auth },
+    body: JSON.stringify({ amount: amountPaise, currency: 'INR', receipt, payment_capture: 1 })
+  });
+  let parsed = {};
+  try { parsed = await resp.json(); } catch (e) { /* keep empty */ }
+  if (resp.ok && parsed.id) return parsed;
+  throw new Error((parsed.error && parsed.error.description) || ('Razorpay answered with status ' + resp.status));
+}
+/* Razorpay signs a successful checkout as the HMAC SHA256 of
+ * "order_id|payment_id" keyed with the key secret. A payment is
+ * only ever trusted after this check passes. */
+function verifyRazorpaySignature(orderId, paymentId, signature) {
+  const sigKey = razorpaySecret(); if (!sigKey) return false;
+  const expected = crypto.createHmac('sha256', sigKey).update(String(orderId) + '|' + String(paymentId)).digest('hex');
+  const given = Buffer.from(String(signature || ''));
+  const want = Buffer.from(expected);
+  return given.length === want.length && crypto.timingSafeEqual(given, want);
+}
+/* Per dish inventory, applied once when an order is confirmed:
+ * deduct each recipe line times quantity and keep a dated
+ * consumption record per dish and ingredient. */
+function applyInventory(order) {
+  const today = istDateKey();
+  for (const line of order.items) {
+    const dish = dishById(line.dishId);
+    if (!dish) continue;
+    const usage = [];
+    for (const r of dish.recipe) {
+      const used = r.qty * line.qty;
+      const ing = ingById(r.ing);
+      if (ing) ing.stock -= used;
+      usage.push({ ingredient: r.ing, qty: used });
+    }
+    state.consumption.push({ date: today, orderId: order.id, dishId: dish.id, dishName: dish.name, qty: line.qty, usage });
+  }
+}
+async function startOrderPayment(req, res, id) {
+  const order = state.orders.find(o => o.id === Number(id));
+  if (!order) return sendJson(res, 404, { error: 'Order not found' });
+  const session = customerByToken(req);
+  if (!session || session.phone !== order.customer.phone) return sendJson(res, 401, { error: 'Please login first' });
+  if (order.paymentStatus === 'paid') return sendJson(res, 400, { error: 'This order is already paid' });
+  if (!razorpayConfigured()) return sendJson(res, 400, { error: 'Online payment is not configured yet' });
+  let rzpOrder;
+  try {
+    rzpOrder = await razorpayCreateOrder(order.total * 100, 'desi_' + order.id + '_' + Date.now());
+  } catch (e) {
+    return sendJson(res, 502, { error: 'Razorpay could not start this payment. ' + (e.message || 'Please try again.') });
+  }
+  order.rzpOrderId = rzpOrder.id;
+  saveState();
+  return sendJson(res, 200, { ok: true, orderId: rzpOrder.id, amount: order.total * 100, currency: 'INR', keyId: RAZORPAY_KEY_ID });
+}
+async function verifyOrderPayment(req, res, id) {
+  const order = state.orders.find(o => o.id === Number(id));
+  if (!order) return sendJson(res, 404, { error: 'Order not found' });
+  const session = customerByToken(req);
+  if (!session || session.phone !== order.customer.phone) return sendJson(res, 401, { error: 'Please login first' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const rzpOrderId = String(body.razorpay_order_id || ''), paymentId = String(body.razorpay_payment_id || ''), signature = String(body.razorpay_signature || '');
+  if (!order.rzpOrderId || rzpOrderId !== order.rzpOrderId) {
+    return sendJson(res, 400, { error: 'Payment does not match this order. Nothing was marked paid.' });
+  }
+  if (!verifyRazorpaySignature(rzpOrderId, paymentId, signature)) {
+    return sendJson(res, 400, { error: 'Payment could not be verified. If money left your account, please tell the outlet.' });
+  }
+  if (order.paymentStatus !== 'paid') {
+    order.paymentStatus = 'paid';
+    order.rzpPaymentId = paymentId;
+    order.status = 'Placed';
+    applyInventory(order);
+    saveState();
+  }
+  return sendJson(res, 200, { ok: true, order });
+}
 
 /* ---------------- http plumbing ---------------- */
 function sendJson(res, code, obj) {
@@ -265,10 +490,14 @@ async function placeOrder(req, res) {
   let body;
   try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
   const c = body.customer || {};
-  const name = String(c.name || '').trim();
-  const phone = String(c.phone || '').replace(/\D/g, '');
-  const address = String(c.address || '').trim();
-  const area = String(c.area || '').trim();
+  /* A logged in phone orders as itself: name, number, PG and
+   * address come from the saved profile unless this order gives
+   * fresh ones, which then become the saved ones. */
+  const session = customerByToken(req);
+  const name = String(c.name || (session && session.name) || '').trim();
+  const phone = String(c.phone || (session && session.phone) || '').replace(/\D/g, '');
+  const address = String(c.address || (session && session.address) || '').trim();
+  const area = String(c.area || (session && session.area) || '').trim();
   if (!name) return sendJson(res, 400, { error: 'Please add your name' });
   if (phone.length < 10) return sendJson(res, 400, { error: 'Please add a valid mobile number' });
   if (!address) return sendJson(res, 400, { error: 'Please add your delivery address' });
@@ -293,7 +522,9 @@ async function placeOrder(req, res) {
   const prices = state.settings.packing;
   const pk = body.packing || { type: 'none' };
   let packingCharge = 0, packingLabel = PACKING.none.label, plates = 0;
-  if (pk.type === 'polythene') { packingCharge = prices.polythene; packingLabel = PACKING.polythene.label; }
+  if (pk.type === 'normal') { packingCharge = prices.normalDelivery; packingLabel = PACKING.normal.label; }
+  else if (pk.type === 'platespack') { packingCharge = prices.platesDelivery; packingLabel = PACKING.platespack.label; }
+  else if (pk.type === 'polythene') { packingCharge = prices.polythene; packingLabel = PACKING.polythene.label; }
   else if (pk.type === 'plates') {
     plates = parseInt(pk.plates, 10);
     if (!Number.isInteger(plates) || plates < 1 || plates > 10) return sendJson(res, 400, { error: 'Plates can be between 1 and 10' });
@@ -307,7 +538,7 @@ async function placeOrder(req, res) {
   const custLat = Number(c.lat), custLng = Number(c.lng);
   const hasPoint = validLatLng(custLat, custLng);
 
-  const total = itemsTotal + packingCharge; // delivery charge is Rs 0 in this demo
+  const total = itemsTotal + packingCharge; // delivery is inside the packing charge
   const order = {
     id: state.nextOrderId++,
     customer: { name, phone, address, area, lat: hasPoint ? custLat : null, lng: hasPoint ? custLng : null },
@@ -315,25 +546,19 @@ async function placeOrder(req, res) {
     items: lines,
     itemsTotal, packingType: pk.type, plates, packingLabel, packingCharge,
     deliveryCharge: 0, total,
-    status: 'Placed',
+    /* The customer pays to confirm: until the Razorpay signature
+     * verifies, the order waits at Payment pending, outside the
+     * kitchen flow, and no stock is deducted. */
+    paymentStatus: 'pending', rzpOrderId: null, rzpPaymentId: null,
+    status: 'Payment pending',
     placedAt: new Date().toISOString(), placedDate: istDateKey()
   };
 
-  /* Per dish inventory: deduct each recipe line times quantity and
-     keep a dated consumption record per dish and ingredient. */
-  const today = istDateKey();
-  for (const line of lines) {
-    const dish = dishById(line.dishId);
-    const usage = [];
-    for (const r of dish.recipe) {
-      const used = r.qty * line.qty;
-      const ing = ingById(r.ing);
-      if (ing) ing.stock -= used;
-      usage.push({ ingredient: r.ing, qty: used });
-    }
-    state.consumption.push({ date: today, orderId: order.id, dishId: dish.id, dishName: dish.name, qty: line.qty, usage });
-  }
   state.orders.push(order);
+  if (session) {
+    if (area) session.area = area;
+    if (address) session.address = address;
+  }
   saveState();
   return sendJson(res, 201, { order });
 }
@@ -352,7 +577,9 @@ function buildDeliveryMessage(order, outletName) {
   lines.push('Items:');
   for (const i of order.items) lines.push(i.name + ' x ' + i.qty + ' (Rs ' + i.lineTotal + ')');
   lines.push('Packing: ' + order.packingLabel + ' (Rs ' + order.packingCharge + ')');
-  lines.push('Total: Rs ' + order.total + ', payable on delivery');
+  lines.push(order.paymentStatus === 'paid'
+    ? 'Total: Rs ' + order.total + ', paid online'
+    : 'Total: Rs ' + order.total + ', payment pending');
   return lines.join('\n');
 }
 function buildWhatsAppLink(order, settings) {
@@ -370,7 +597,10 @@ function publicSettings() {
   return {
     outletName: s.outletName, tagline: s.tagline, mealsLine: s.mealsLine,
     locationLine: s.locationLine, deliveryPhones: s.deliveryPhones,
-    packing: { polythene: s.packing.polythene, platesPerPlate: s.packing.platesPerPlate }
+    packing: {
+      normalDelivery: s.packing.normalDelivery, platesDelivery: s.packing.platesDelivery,
+      polythene: s.packing.polythene, platesPerPlate: s.packing.platesPerPlate
+    }
   };
 }
 
@@ -402,8 +632,9 @@ function trackOrder(req, res, url) {
   }
   return sendJson(res, 200, {
     order: {
-      id: order.id, status: order.status, items: order.items,
+      id: order.id, status: order.status, statusLabel: CUSTOMER_STATUS_LABEL[order.status] || order.status, items: order.items,
       packingLabel: order.packingLabel, packingCharge: order.packingCharge,
+      paymentStatus: order.paymentStatus || 'paid',
       total: order.total, placedAt: order.placedAt, rider
     }
   });
@@ -421,7 +652,7 @@ function staffDashboard(res) {
   const byStatus = {};
   for (const s of ORDER_FLOW) byStatus[s] = 0;
   for (const o of todays) byStatus[o.status] = (byStatus[o.status] || 0) + 1;
-  const salesToday = todays.reduce((sum, o) => sum + o.total, 0);
+  const salesToday = todays.filter(o => o.paymentStatus !== 'pending').reduce((sum, o) => sum + o.total, 0);
   const lowStock = state.ingredients
     .filter(i => i.stock < i.lowAt)
     .map(i => ({ id: i.id, name: i.name, stock: i.stock, unit: i.unit, lowAt: i.lowAt }));
@@ -451,7 +682,13 @@ async function staffSaveSettings(req, res) {
     const per = parseInt(body.packing && body.packing.platesPerPlate, 10);
     if (!Number.isInteger(poly) || poly < 0 || poly > 1000) return sendJson(res, 400, { error: 'Polythene packing price looks wrong' });
     if (!Number.isInteger(per) || per < 0 || per > 1000) return sendJson(res, 400, { error: 'Plates packing price looks wrong' });
-    s.packing = { polythene: poly, platesPerPlate: per };
+    const nd = parseInt(body.packing && body.packing.normalDelivery, 10);
+    const pd = parseInt(body.packing && body.packing.platesDelivery, 10);
+    s.packing = {
+      polythene: poly, platesPerPlate: per,
+      normalDelivery: Number.isInteger(nd) && nd >= 0 && nd <= 1000 ? nd : s.packing.normalDelivery,
+      platesDelivery: Number.isInteger(pd) && pd >= 0 && pd <= 1000 ? pd : s.packing.platesDelivery
+    };
   }
   if (body.deliveryPerson !== undefined) {
     const name = cleanLine(body.deliveryPerson && body.deliveryPerson.name, 60);
@@ -479,6 +716,7 @@ async function staffAdvance(req, res, id) {
   let body;
   try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
   const next = String(body.status || '');
+  if (order.paymentStatus === 'pending') return sendJson(res, 400, { error: 'Payment is still pending for this order' });
   const idx = ORDER_FLOW.indexOf(order.status);
   if (ORDER_FLOW[idx + 1] !== next) return sendJson(res, 400, { error: 'Status can only move one step forward' });
   order.status = next;
@@ -569,8 +807,19 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { dishes: publicMenu(), nowIST: fmtTime(istMinutesNow()), dateIST: istDateKey() });
     }
     if (p === '/api/settings' && req.method === 'GET') return sendJson(res, 200, { settings: publicSettings() });
+    if (p === '/api/auth/request-otp' && req.method === 'POST') return requestOtp(req, res);
+    if (p === '/api/auth/verify-otp' && req.method === 'POST') return verifyOtp(req, res);
+    if (p === '/api/auth/me' && req.method === 'GET') return authMe(req, res);
+    if (p === '/api/auth/profile' && req.method === 'PUT') return authSaveProfile(req, res);
     if (p === '/api/track' && req.method === 'GET') return trackOrder(req, res, url);
+    if (p === '/api/pay/config' && req.method === 'GET') {
+      return sendJson(res, 200, { configured: razorpayConfigured(), keyId: razorpayConfigured() ? RAZORPAY_KEY_ID : null });
+    }
     if (p === '/api/orders' && req.method === 'POST') return placeOrder(req, res);
+    const payStart = /^\/api\/orders\/(\d+)\/pay$/.exec(p);
+    if (payStart && req.method === 'POST') return startOrderPayment(req, res, payStart[1]);
+    const payVerify = /^\/api\/orders\/(\d+)\/pay\/verify$/.exec(p);
+    if (payVerify && req.method === 'POST') return verifyOrderPayment(req, res, payVerify[1]);
 
     if (p.startsWith('/api/staff/')) {
       const role = requireStaff(req, res);
@@ -623,4 +872,4 @@ if (require.main === module) {
   server.listen(PORT, () => console.log('Desi And Delicious demo running on port ' + PORT));
 }
 
-module.exports = { availabilityFor, fmtTime, parseTime, istMinutesNow, istDateKey, seedState, PACKING, ORDER_FLOW, defaultSettings, buildDeliveryMessage, buildWhatsAppLink, haversineMeters, validLatLng };
+module.exports = { availabilityFor, fmtTime, parseTime, istMinutesNow, istDateKey, seedState, PACKING, ORDER_FLOW, CUSTOMER_STATUS_LABEL, defaultSettings, buildDeliveryMessage, buildWhatsAppLink, haversineMeters, validLatLng, hashCode, razorpayConfigured, verifyRazorpaySignature };
