@@ -864,6 +864,41 @@ function serveTile(req, res, z, x, y) {
   up.on('error', () => { if (!res.headersSent) res.writeHead(502); res.end('tile'); });
 }
 
+/* ---------------- road route ----------------
+ * The live track draws the way between the delivery partner and
+ * the customer along real roads, not a straight line. The path
+ * comes from the OSRM routing service (OpenStreetMap road data,
+ * no API key needed) fetched through this server. If routing is
+ * unreachable the answer falls back to the straight pair of
+ * points, so the map still draws a way. The road answer also
+ * carries the road distance and the driving time, which the
+ * track sheet shows as the time left. */
+async function roadRoute(req, res, url) {
+  const fLat = parseFloat(url.searchParams.get('from_lat'));
+  const fLng = parseFloat(url.searchParams.get('from_lng'));
+  const tLat = parseFloat(url.searchParams.get('to_lat'));
+  const tLng = parseFloat(url.searchParams.get('to_lng'));
+  if (!validLatLng(fLat, fLng) || !validLatLng(tLat, tLng)) {
+    return sendJson(res, 400, { error: 'Both points are needed.' });
+  }
+  try {
+    const resp = await fetch('https://router.project-osrm.org/route/v1/driving/' + fLng + ',' + fLat + ';' + tLng + ',' + tLat + '?overview=full&geometries=geojson', { signal: AbortSignal.timeout(6000) });
+    const data = await resp.json();
+    const route = data && data.routes && data.routes[0];
+    if (!route || !route.geometry || !Array.isArray(route.geometry.coordinates) || route.geometry.coordinates.length < 2) throw new Error('no route');
+    let pts = route.geometry.coordinates.map(c => [Math.round(c[1] * 1e6) / 1e6, Math.round(c[0] * 1e6) / 1e6]);
+    if (pts.length > 250) {
+      const step = Math.ceil(pts.length / 250);
+      const slim = pts.filter((_, i) => i % step === 0);
+      if (slim[slim.length - 1] !== pts[pts.length - 1]) slim.push(pts[pts.length - 1]);
+      pts = slim;
+    }
+    return sendJson(res, 200, { points: pts, distanceMeters: Math.round(route.distance), durationSeconds: Math.round(route.duration), fallback: false });
+  } catch (e) {
+    return sendJson(res, 200, { points: [[fLat, fLng], [tLat, tLng]], distanceMeters: haversineMeters(fLat, fLng, tLat, tLng), durationSeconds: null, fallback: true });
+  }
+}
+
 /* ---------------- router ---------------- */
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -880,6 +915,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/auth/me' && req.method === 'GET') return authMe(req, res);
     if (p === '/api/auth/profile' && req.method === 'PUT') return authSaveProfile(req, res);
     if (p === '/api/track' && req.method === 'GET') return trackOrder(req, res, url);
+    if (p === '/api/route' && req.method === 'GET') return roadRoute(req, res, url);
     if (p === '/api/pay/config' && req.method === 'GET') {
       return sendJson(res, 200, { configured: razorpayConfigured(), keyId: razorpayConfigured() ? RAZORPAY_KEY_ID : null });
     }
