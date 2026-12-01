@@ -773,20 +773,19 @@ async function placeOrder(req, res) {
 /* ---------------- whatsapp delivery message ----------------
  * Click to chat only: the staff screen opens a wa.me link with the
  * delivery details prefilled. No API, no server side sending. */
+/* The delivery person only needs who, where and how to reach the
+ * customer, plus a map link when the order carries a point. Items,
+ * packing and money stay on the kitchen screen, not in this message. */
 function buildDeliveryMessage(order, outletName) {
   const lines = [];
-  lines.push(outletName || 'Desi And Delicious');
   lines.push('New delivery order ' + order.id);
   lines.push('Customer: ' + order.customer.name);
   lines.push('Mobile: ' + order.customer.phone);
   lines.push('PG or area: ' + order.customer.area);
   lines.push('Address: ' + order.customer.address);
-  lines.push('Items:');
-  for (const i of order.items) lines.push(i.name + ' x ' + i.qty + ' (Rs ' + i.lineTotal + ')');
-  lines.push('Packing: ' + order.packingLabel + ' (Rs ' + order.packingCharge + ')');
-  lines.push(order.paymentStatus === 'paid'
-    ? 'Total: Rs ' + order.total + ', paid online'
-    : 'Total: Rs ' + order.total + ', payment pending');
+  if (validLatLng(order.customer.lat, order.customer.lng)) {
+    lines.push('Location: https://www.google.com/maps?q=' + order.customer.lat + ',' + order.customer.lng);
+  }
   return lines.join('\n');
 }
 function buildWhatsAppLink(order, settings) {
