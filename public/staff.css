@@ -82,7 +82,7 @@ input:focus { outline: none; border-color: rgba(238,201,111,0.82); box-shadow: 0
 .order-card.live { background: linear-gradient(165deg, #16402c, #0b2417); border-color: rgba(238,201,111,0.35); }
 .order-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .order-id { font-weight: 800; color: var(--cream); font-size: 15px; }
-.status-pill { font-size: 11px; font-weight: 800; letter-spacing: 0.03em; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,0.4); color: var(--gold-pale); border: 1px solid rgba(238,201,111,0.45); }
+.status-pill { font-size: 11px; font-weight: 800; letter-spacing: 0.03em; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,0.4); color: var(--gold-pale); border: 1px solid rgba(238,201,111,0.45); white-space: normal; text-align: center; }
 .status-pill.done { background: rgba(31,157,85,0.18); color: var(--green-light); border-color: rgba(31,157,85,0.55); }
 .status-pill.cancelled { background: rgba(255,157,138,0.13); color: var(--danger); border-color: rgba(255,157,138,0.55); }
 .order-customer { font-size: 13.5px; line-height: 1.55; margin-top: 6px; color: var(--cream-soft); }

@@ -367,24 +367,11 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 .success-sheet p { color: var(--text-2); }
 .success-note { color: var(--muted); font-size: 14px; line-height: 1.6; }
 
-/* Checkout thali: every dish in the order sits together on one
- * steel thali, bowl by bowl, instead of a separate plate per dish. */
-.thali-wrap { text-align: center; padding: 14px 0 4px; }
-.thali { position: relative; width: min(318px, 82vw); aspect-ratio: 1; margin: 0 auto; border-radius: 50%;
-  background: radial-gradient(circle at 50% 42%, #4a4b52 0%, #2c2d33 62%, #1d1e23 100%);
-  border: 9px solid #8f9096; box-shadow: inset 0 0 0 5px rgba(255,255,255,0.08), inset 0 12px 30px rgba(0,0,0,0.5), 0 14px 30px rgba(0,0,0,0.45);
-  display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 9px; padding: 40px; box-sizing: border-box; }
-.thali-item { position: relative; width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center;
-  background: radial-gradient(circle at 35% 30%, #fdfdfd, #cfcfd4 75%); box-shadow: 0 3px 8px rgba(0,0,0,0.4), inset 0 -3px 6px rgba(0,0,0,0.18); }
-.thali-many .thali-item { width: 62px; height: 62px; }
-.thali.animate .thali-item { animation: plateUp 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
-@keyframes plateUp { from { opacity: 0; transform: translateY(26px) scale(0.7); } to { opacity: 1; transform: translateY(0) scale(1); } }
-.thali-item img { width: 58px; height: 58px; border-radius: 50%; object-fit: cover; }
-.thali-many .thali-item img { width: 48px; height: 48px; }
-.thali-initial { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: #26272f; color: var(--text); font-size: 24px; font-weight: 800; }
-.thali-many .thali-initial { width: 48px; height: 48px; font-size: 20px; }
-.thali-qty { position: absolute; right: -3px; bottom: 2px; background: var(--green); color: #fff; font-size: 11.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; box-shadow: 0 3px 8px rgba(0,0,0,0.35); }
-.thali-cap { margin: 10px 0 2px; font-size: 13px; color: var(--text-2); font-weight: 700; letter-spacing: 0.02em; }
+/* Checkout address choice: saved addresses as tappable cards,
+ * the chosen one outlined in green. */
+.co-addr-card.selected { border-color: var(--green); background: rgba(63, 158, 77, 0.08); }
+.co-addr-sel { margin-left: auto; font-size: 12px; font-weight: 800; color: var(--green-light); }
+.co-add-addr { width: 100%; margin: 0 0 14px; }
 .co-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
 .co-main { display: flex; flex-direction: column; gap: 6px; }
 .co-name { font-size: 14.5px; font-weight: 700; color: var(--text); }

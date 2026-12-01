@@ -197,7 +197,14 @@ async function openLocModal() {
 }
 $('topLocBtn').addEventListener('click', openLocModal);
 $('avatarBtn').addEventListener('click', openLocModal);
-$('locCloseBtn').addEventListener('click', () => $('locModal').classList.add('hidden'));
+$('locCloseBtn').addEventListener('click', () => {
+  $('locModal').classList.add('hidden');
+  if (addrReturnToCheckout) {
+    addrReturnToCheckout = false;
+    fillCheckoutAddress();
+    $('checkoutModal').classList.remove('hidden');
+  }
+});
 $('locBackFromAddBtn').addEventListener('click', () => locView('main'));
 $('locBackFromDetailsBtn').addEventListener('click', () => locView(detReturn));
 /* The name still edits from the main view: it saves on change,
@@ -295,6 +302,13 @@ async function selectSavedAddress(id) {
     saveSession();
     paintLocBtn();
     $('locModal').classList.add('hidden');
+    /* When the address book was opened from checkout, the person
+     * lands back on their order with the new address filled in. */
+    if (addrReturnToCheckout) {
+      addrReturnToCheckout = false;
+      fillCheckoutAddress();
+      $('checkoutModal').classList.remove('hidden');
+    }
   } catch (e) {
     $('locError').textContent = 'Could not reach the outlet. Please try again.';
   }
@@ -984,7 +998,6 @@ function recommendations() {
 function refreshCheckoutIfOpen() {
   if (!$('checkoutModal').classList.contains('hidden')) renderCheckout();
 }
-let thaliSeen = false;
 function renderCheckout() {
   const host = $('checkoutLines');
   const entries = cartEntries();
@@ -993,16 +1006,7 @@ function renderCheckout() {
     updateCartBar();
     return;
   }
-  let html = '<div class="thali-wrap"><div class="thali' + (entries.length > 6 ? ' thali-many' : '') + (thaliSeen ? '' : ' animate') + '">';
-  entries.forEach((e, i) => {
-    const face = e.dish.img
-      ? '<img src="/assets/dishes/' + e.dish.img + '" alt="">'
-      : '<span class="thali-initial">' + escapeHtml(e.dish.name.charAt(0)) + '</span>';
-    html += '<div class="thali-item" style="animation-delay:' + (i * 0.12) + 's">' + face +
-      (e.qty > 1 ? '<span class="thali-qty">\u00D7 ' + e.qty + '</span>' : '') + '</div>';
-  });
-  html += '</div><p class="thali-cap">Your thali, all your dishes together</p></div>';
-  html += '<p class="packing-sub">Packing is asked for each item that can be packed. Normal packing and delivery is charged once per order.</p>';
+  let html = '';
   entries.forEach(e => {
     const choice = itemPacking[e.dish.id] === 'plates' ? 'plates' : 'normal';
     html += '<div class="co-row"><div class="co-main"><span class="co-name">' + escapeHtml(e.dish.name) + '</span>' +
@@ -1014,7 +1018,6 @@ function renderCheckout() {
       '<div class="stepper small"><button data-dec="' + e.dish.id + '" type="button">\u2212</button><span>' + e.qty + '</span><button data-inc="' + e.dish.id + '" type="button">+</button></div></div></div>';
   });
   host.innerHTML = html;
-  thaliSeen = true;
   host.querySelectorAll('.pack-toggle button').forEach(b => b.addEventListener('click', () => {
     itemPacking[b.parentElement.dataset.id] = b.dataset.pack;
     renderCheckout();
@@ -1045,6 +1048,72 @@ function renderBill() {
     '<div class="line-row bill-total"><span>Total</span><span>' + rs(items + pack) + '</span></div>';
   $('placeOrderBtn').textContent = 'Pay ' + rs(items + pack) + ' and confirm order';
 }
+/* ---------- checkout address choice ----------
+ * At checkout the person picks where this order goes: one of the
+ * saved addresses, a new one through the address book, or the
+ * fields typed by hand. Picking a saved address fills the fields
+ * and the delivery point, and the choice is saved on the profile
+ * so it stays the current address. */
+let addrReturnToCheckout = false;
+function fillCheckoutAddress() {
+  $('coArea').value = customer.area || '';
+  $('coAddress').value = customer.address || '';
+  pendingLoc = hasLoc(customer) ? { lat: customer.lat, lng: customer.lng } : pendingLoc;
+  $('coLocStatus').textContent = pendingLoc
+    ? 'Location saved. You can follow your rider live once your order leaves.'
+    : 'Your location also lets you follow your rider live.';
+  renderCoAddresses();
+}
+function renderCoAddresses() {
+  const host = $('coAddrList');
+  if (!host) return;
+  if (!savedAddresses.length) { host.innerHTML = ''; return; }
+  const area = $('coArea').value.trim(), address = $('coAddress').value.trim();
+  host.innerHTML = savedAddresses.map(a => {
+    const sel = a.area === area && a.address === address;
+    const recv = a.contact === 'other'
+      ? (a.receiverName || '') + ', ' + (a.receiverPhone || '')
+      : (customer ? customer.name || '' : '') + ', ' + (customer ? customer.phone || '' : '');
+    return '<div class="addr-card co-addr-card' + (sel ? ' selected' : '') + '" data-co-addr="' + escapeHtml(a.id) + '">' +
+      '<div class="addr-card-top"><span class="addr-label">' + escapeHtml(a.label) + '</span>' +
+      (sel ? '<span class="co-addr-sel">Deliver here</span>' : '') + '</div>' +
+      '<div class="addr-area">' + escapeHtml(a.area) + '</div>' +
+      '<div class="addr-full">' + escapeHtml(a.address) + '</div>' +
+      '<div class="addr-recv">' + escapeHtml(recv) + '</div>' +
+      '</div>';
+  }).join('');
+  host.querySelectorAll('[data-co-addr]').forEach(card => card.addEventListener('click', () => chooseCoAddress(card.dataset.coAddr)));
+}
+async function chooseCoAddress(id) {
+  const a = savedAddresses.find(x => x.id === id);
+  if (!a) return;
+  $('coArea').value = a.area || '';
+  $('coAddress').value = a.address || '';
+  pendingLoc = (typeof a.lat === 'number' && typeof a.lng === 'number') ? { lat: a.lat, lng: a.lng } : null;
+  $('coLocStatus').textContent = pendingLoc
+    ? 'Location saved. You can follow your rider live once your order leaves.'
+    : 'Your location also lets you follow your rider live.';
+  $('orderError').textContent = '';
+  renderCoAddresses();
+  /* The pick also becomes the current address on the profile. */
+  try {
+    const res = await fetch('/api/auth/addresses/' + encodeURIComponent(id) + '/select', { method: 'POST', headers: { 'x-desi-token': authToken } });
+    const data = await res.json();
+    if (res.ok && data.customer) {
+      customer = { ...customer, ...data.customer };
+      if (Array.isArray(data.customer.addresses)) savedAddresses = data.customer.addresses;
+      saveSession();
+      paintLocBtn();
+    }
+  } catch (e) { /* the fields above already carry the choice for this order */ }
+}
+$('coAddAddrBtn').addEventListener('click', () => {
+  addrReturnToCheckout = true;
+  $('checkoutModal').classList.add('hidden');
+  openLocModal();
+});
+$('coArea').addEventListener('input', renderCoAddresses);
+$('coAddress').addEventListener('input', renderCoAddresses);
 $('viewCartBtn').addEventListener('click', () => {
   if (!customer || !authToken) {
     showLogin();
@@ -1052,16 +1121,11 @@ $('viewCartBtn').addEventListener('click', () => {
     $('detailsCard').scrollIntoView({ behavior: 'smooth' });
     return;
   }
-  $('coArea').value = customer.area || '';
-  $('coAddress').value = customer.address || '';
-  pendingLoc = hasLoc(customer) ? { lat: customer.lat, lng: customer.lng } : pendingLoc;
-  $('coLocStatus').textContent = pendingLoc
-    ? 'Location saved. You can follow your rider live once your order leaves.'
-    : 'Your location also lets you follow your rider live.';
   $('orderError').textContent = '';
-  thaliSeen = false;
+  fillCheckoutAddress();
   renderCheckout();
   $('checkoutModal').classList.remove('hidden');
+  loadAddresses().then(() => { if (!$('checkoutModal').classList.contains('hidden')) renderCoAddresses(); });
   if (!pendingLoc) captureLocation($('coLocStatus'));
 });
 $('closeCheckoutBtn').addEventListener('click', () => $('checkoutModal').classList.add('hidden'));

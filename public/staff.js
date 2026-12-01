@@ -10,7 +10,11 @@ let role = '';
 const $ = id => document.getElementById(id);
 const rs = n => 'Rs ' + n;
 const FLOW = ['Placed', 'Accepted', 'Preparing', 'Ready', 'Out for delivery', 'Delivered'];
-const NEXT_LABEL = { 'Accepted': 'Accept order', 'Preparing': 'Start cooking', 'Ready': 'Mark ready', 'Out for delivery': 'Mark picked up', 'Delivered': 'Mark delivered' };
+const NEXT_LABEL = { 'Ready': 'Mark ready', 'Out for delivery': 'Mark picked up', 'Delivered': 'Mark delivered' };
+/* The words on the card for each state, the way the kitchen talks:
+ * once an order is accepted the kitchen is cooking it, and once it
+ * is ready it waits for the delivery partner to pick it up. */
+const STATUS_LABEL = { 'Placed': 'Placed', 'Accepted': 'Kitchen is cooking', 'Preparing': 'Kitchen is cooking', 'Ready': 'Ready for delivery partner to pick', 'Out for delivery': 'Out for delivery', 'Delivered': 'Delivered', 'Cancelled': 'Cancelled' };
 const ROLE_TABS = {
   kitchen: [ ['orders', 'Orders'], ['inventory', 'Inventory'] ],
   owner: [ ['dashboard', 'Dashboard'], ['orders', 'Orders'], ['inventory', 'Inventory'], ['menu', 'Menu timings'], ['settings', 'Settings'] ]
@@ -220,7 +224,10 @@ function orderCard(o, mode) {
   mode = mode || 'live';
   const el = document.createElement('div');
   el.className = 'order-card' + (mode === 'live' ? ' live' : '');
-  const idx = FLOW.indexOf(o.status);
+  /* Accepting starts the cooking, so an order still carrying the
+   * old Accepted state counts as cooking here too. */
+  const effStatus = o.status === 'Accepted' ? 'Preparing' : o.status;
+  const idx = FLOW.indexOf(effStatus);
   const next = (mode === 'live' && o.paymentStatus !== 'pending') ? FLOW[idx + 1] : null;
   const payLine = o.paymentStatus === 'pending'
     ? '<div class="order-meta">Payment: waiting for the customer to pay online</div>'
@@ -244,7 +251,7 @@ function orderCard(o, mode) {
   }
   el.innerHTML =
     '<div class="order-top"><span class="order-id">Order ' + o.id + '</span>' + waitTag +
-    '<span class="status-pill' + (o.status === 'Delivered' ? ' done' : o.status === 'Cancelled' ? ' cancelled' : '') + '">' + o.status + '</span></div>' +
+    '<span class="status-pill' + (o.status === 'Delivered' ? ' done' : o.status === 'Cancelled' ? ' cancelled' : '') + '">' + (STATUS_LABEL[o.status] || o.status) + '</span></div>' +
     '<div class="order-meta">Placed at ' + placedLabel(o.placedAt) + '</div>' +
     '<div class="order-customer"><strong>' + escapeHtml(o.customer.name) + '</strong> &#8226; ' + escapeHtml(o.customer.phone) +
     '<br>' + escapeHtml(o.customer.area) + '<br>' + escapeHtml(o.customer.address) + '</div>' +
