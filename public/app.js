@@ -79,6 +79,7 @@ function showLoggedIn() {
   $('menuSection').classList.remove('hidden');
   paintLocBtn();
   $('avatarInitial').textContent = customer && customer.name ? customer.name.trim().charAt(0).toUpperCase() : '';
+  refreshOrdersBadge().catch(() => {});
 }
 function showLogin() {
   $('detailsCard').classList.remove('hidden');
@@ -1085,6 +1086,7 @@ function loadRazorpay() {
 function finishPaidOrder(order, paidText) {
   pendingOrder = null;
   saveMyOrder(order.id, order.total, (order.items || []).map(i => i.dishId));
+  refreshOrdersBadge().catch(() => {});
   cart.clear();
   updateCartBar();
   renderMenu();
@@ -1250,10 +1252,52 @@ let currentTrack = null;
 function openTrack(orderId) {
   if (!orderId || !customer || !customer.phone) return;
   currentTrack = { id: String(orderId), phone: customer.phone };
-  $('trackCard').classList.remove('hidden');
-  $('trackCard').scrollIntoView({ behavior: 'smooth' });
+  $('trackEmpty').classList.add('hidden');
+  $('trackModal').classList.remove('hidden');
   trackOrder();
 }
+function closeTrack() {
+  $('trackModal').classList.add('hidden');
+  if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
+  currentTrack = null;
+}
+$('closeTrackBtn').addEventListener('click', closeTrack);
+/* The separate Track option on the home screen: it follows this
+ * phone's latest order, or explains there is nothing to track yet. */
+$('trackOpenBtn').addEventListener('click', () => {
+  const list = myOrders();
+  if (!list.length || !customer || !customer.phone) {
+    currentTrack = null;
+    $('trackError').textContent = '';
+    $('trackResult').classList.add('hidden');
+    $('trackEmpty').classList.remove('hidden');
+    $('trackModal').classList.remove('hidden');
+    return;
+  }
+  openTrack(list[0].id);
+});
+/* The notification sign on My Orders: how many of this phone's
+ * orders are still on their way. It refreshes on open, after a
+ * new order, and while the app sits open. */
+async function refreshOrdersBadge() {
+  const badge = $('ordersBadge');
+  if (!badge) return;
+  const list = myOrders();
+  if (!list.length || !customer || !customer.phone) { badge.classList.add('hidden'); return; }
+  const phone = String(customer.phone).replace(/\D/g, '');
+  let active = 0;
+  await Promise.all(list.map(async o => {
+    try {
+      const r = await fetch('/api/track?order=' + encodeURIComponent(o.id) + '&phone=' + encodeURIComponent(phone));
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.order && d.order.status !== 'Delivered') active++;
+    } catch (e) { /* a failed check simply does not count */ }
+  }));
+  if (active > 0) { badge.textContent = String(active); badge.classList.remove('hidden'); }
+  else badge.classList.add('hidden');
+}
+setInterval(() => { refreshOrdersBadge().catch(() => {}); }, 30000);
 async function trackOrder(silent) {
   if (!currentTrack) return;
   const id = currentTrack.id;
@@ -1450,6 +1494,7 @@ function renderTrack(o) {
   $('trackRefreshBtn').addEventListener('click', () => trackOrder());
   requestAnimationFrame(paintTrackMap);
   manageTrackTimer(o.status);
+  refreshOrdersBadge().catch(() => {});
 }
 
 initAuth().catch(() => showLogin());

@@ -22,7 +22,7 @@
     <span class="topbar-title">DESI &amp; DELICIOUS</span>
     <button class="topbar-loc" id="topLocBtn" type="button" aria-label="Set your delivery location"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z" fill="#D9A441"/></svg><span class="loc-lines"><span class="loc-area" id="topLoc">Law Gate</span><span class="loc-addr" id="topAddr">Set your delivery location</span></span><span class="loc-chev">&#9662;</span></button>
   </div>
-  <button class="btn-myorders" id="myOrdersBtn" type="button">My Orders</button>
+  <button class="btn-myorders" id="myOrdersBtn" type="button">My Orders<span class="orders-badge hidden" id="ordersBadge"></span></button>
   <button class="avatar-circle" id="avatarBtn" type="button" aria-label="Your delivery details"><span id="avatarInitial"></span></button>
 </header>
 <div class="brand-strip">
@@ -61,6 +61,7 @@
 
   <div id="menuSection" class="hidden">
     <div class="home-tools">
+      <button class="btn-track-open" id="trackOpenBtn" type="button">Track your order</button>
       <div class="search-bar">
         <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z" fill="#A9BFAF"/></svg>
         <input id="dishSearch" type="search" placeholder="Search &quot;comfort food&quot;" autocomplete="off">
@@ -94,12 +95,6 @@
     <div id="menu"></div>
   </div>
 
-  <section class="card track-card hidden" id="trackCard">
-    <p class="section-kicker">Live order tracking</p>
-    <h2>Your order</h2>
-    <p class="form-error" id="trackError"></p>
-    <div id="trackResult" class="hidden"></div>
-  </section>
   <p class="foot-note">A PerfectManus ordering experience.</p>
 </main>
 
@@ -153,6 +148,18 @@
       <button class="btn-ghost small" id="closeOrdersBtn" type="button">Close</button>
     </div>
     <div id="myOrdersList"></div>
+  </div>
+</div>
+
+<div id="trackModal" class="modal hidden">
+  <div class="modal-sheet track-sheet">
+    <div class="modal-head">
+      <h2>Track your order</h2>
+      <button class="btn-ghost small" id="closeTrackBtn" type="button">Close</button>
+    </div>
+    <p class="form-error" id="trackError"></p>
+    <p class="section-intro hidden" id="trackEmpty">No orders yet on this phone. Once you place an order, you can follow it live here.</p>
+    <div id="trackResult" class="hidden"></div>
   </div>
 </div>
 
