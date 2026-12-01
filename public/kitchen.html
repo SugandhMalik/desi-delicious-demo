@@ -38,6 +38,34 @@
         <button class="btn-ghost" id="refreshDashBtn" type="button">Refresh</button>
       </div>
       <div class="stat-grid" id="statGrid"></div>
+      <div class="dash-card">
+        <div class="dash-head">
+          <h3>Period report</h3>
+          <div class="toggle-row" id="periodToggle">
+            <button type="button" class="toggle-btn active" data-period="day">Day</button>
+            <button type="button" class="toggle-btn" data-period="week">Week</button>
+            <button type="button" class="toggle-btn" data-period="month">Month</button>
+            <button type="button" class="toggle-btn" data-period="year">Year</button>
+          </div>
+        </div>
+        <div class="chart" id="periodChart"></div>
+        <p class="dash-total" id="periodTotal"></p>
+      </div>
+      <div class="dash-card">
+        <div class="dash-head">
+          <h3>Top 5 dishes</h3>
+          <div class="toggle-row" id="topToggle">
+            <button type="button" class="toggle-btn active" data-top="all">All time</button>
+            <button type="button" class="toggle-btn" data-top="week">Week</button>
+            <button type="button" class="toggle-btn" data-top="month">Month</button>
+          </div>
+        </div>
+        <div id="topDishes"></div>
+      </div>
+      <div class="dash-card">
+        <div class="dash-head"><h3>Recent orders</h3></div>
+        <div id="recentOrders"></div>
+      </div>
       <h2 class="sub-title">Orders by status</h2>
       <div id="statusCounts"></div>
       <h2 class="sub-title">Needs attention</h2>
@@ -50,7 +78,12 @@
         <button class="btn-ghost" id="refreshOrdersBtn" type="button">Refresh</button>
       </div>
       <p class="note-line hidden" id="waNote">No delivery number is saved yet, so the WhatsApp button lets you pick the contact in WhatsApp. The owner can save the delivery person's number in Owner Settings.</p>
-      <div id="ordersList"></div>
+      <h3 class="split-title">Accept Orders <span class="split-count" id="acceptCount"></span></h3>
+      <div id="acceptList"></div>
+      <h3 class="split-title">Live Orders <span class="split-count" id="liveCount"></span></h3>
+      <div id="liveList"></div>
+      <h3 class="split-title">Completed <span class="split-count" id="doneCount"></span></h3>
+      <div id="doneList"></div>
     </section>
 
     <section id="tab-inventory" class="hidden">

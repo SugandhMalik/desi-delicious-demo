@@ -86,21 +86,57 @@ function showTab(name) {
 }
 
 /* ---------- dashboard (owner) ---------- */
+let dashData = null;
+let dashPeriod = 'day';
+let dashTop = 'all';
 async function loadDashboard() {
-  const data = await api('/api/staff/dashboard');
-  const waiting = (data.byStatus['Placed'] || 0) + (data.byStatus['Accepted'] || 0) + (data.byStatus['Preparing'] || 0) + (data.byStatus['Ready'] || 0) + (data.byStatus['Out for delivery'] || 0);
+  dashData = await api('/api/staff/dashboard');
+  renderDashboard();
+}
+function renderDashboard() {
+  const data = dashData;
+  if (!data) return;
   $('statGrid').innerHTML =
-    '<div class="stat-card"><span class="stat-num">' + data.ordersToday + '</span><span class="stat-label">Orders today</span></div>' +
     '<div class="stat-card"><span class="stat-num">' + rs(data.salesToday) + '</span><span class="stat-label">Sales today</span></div>' +
-    '<div class="stat-card"><span class="stat-num">' + waiting + '</span><span class="stat-label">Orders waiting</span></div>' +
-    '<div class="stat-card"><span class="stat-num">' + data.lowStock.length + '</span><span class="stat-label">Items low on stock</span></div>';
-  $('statusCounts').innerHTML = FLOW.map(s =>
+    '<div class="stat-card"><span class="stat-num">' + data.ordersToday + '</span><span class="stat-label">Orders today</span></div>' +
+    '<div class="stat-card"><span class="stat-num">' + rs(data.averageBill || 0) + '</span><span class="stat-label">Average bill</span></div>' +
+    '<div class="stat-card"><span class="stat-num">' + (data.liveOrders || 0) + '</span><span class="stat-label">Live orders</span></div>';
+  document.querySelectorAll('#periodToggle .toggle-btn').forEach(b => b.classList.toggle('active', b.dataset.period === dashPeriod));
+  const buckets = (data.periods && data.periods[dashPeriod]) || [];
+  const max = Math.max(1, ...buckets.map(b => b.sales));
+  const showVal = buckets.length <= 12;
+  const labEvery = buckets.length > 24 ? 5 : buckets.length > 12 ? 3 : 1;
+  $('periodChart').innerHTML = buckets.map((b, i) =>
+    '<div class="bar-wrap">' + (showVal ? '<span class="bar-val">' + (b.sales ? rs(b.sales) : '') + '</span>' : '') +
+    '<div class="bar" style="height:' + Math.max(2, Math.round(b.sales / max * 100)) + '%"></div>' +
+    '<span class="bar-lab">' + (i % labEvery === 0 ? escapeHtml(b.label) : '') + '</span></div>').join('');
+  const pTotal = buckets.reduce((s, b) => s + b.sales, 0);
+  const pOrders = buckets.reduce((s, b) => s + b.orders, 0);
+  $('periodTotal').textContent = 'Total ' + rs(pTotal) + ' from ' + pOrders + (pOrders === 1 ? ' order' : ' orders');
+  document.querySelectorAll('#topToggle .toggle-btn').forEach(b => b.classList.toggle('active', b.dataset.top === dashTop));
+  const tops = (data.topDishes && data.topDishes[dashTop]) || [];
+  $('topDishes').innerHTML = tops.length ? tops.map((t, i) =>
+    '<div class="count-row"><span>' + (i + 1) + '. ' + escapeHtml(t.name) + '</span><span class="count-num">' + t.qty + ' sold</span></div>').join('')
+    : '<p class="empty-note">No sales in this period yet.</p>';
+  const rec = data.recentOrders || [];
+  $('recentOrders').innerHTML = rec.length ? rec.map(o =>
+    '<div class="count-row"><span>Order ' + o.id + ' &#8226; ' + escapeHtml(o.customer || '') + '</span>' +
+    '<span class="recent-right"><span class="status-pill' + (o.status === 'Delivered' ? ' done' : o.status === 'Cancelled' ? ' cancelled' : '') + '">' + o.status + '</span>' +
+    '<span class="count-num">' + rs(o.total) + '</span></span></div>').join('')
+    : '<p class="empty-note">No orders yet.</p>';
+  $('statusCounts').innerHTML = FLOW.concat(['Cancelled']).map(s =>
     '<div class="count-row"><span>' + s + '</span><span class="count-num">' + (data.byStatus[s] || 0) + '</span></div>').join('');
   const host = $('lowStockList');
   if (!data.lowStock.length) { host.innerHTML = '<p class="empty-note">Nothing is low right now.</p>'; return; }
   host.innerHTML = data.lowStock.map(i =>
     '<div class="count-row"><span>' + escapeHtml(i.name) + '</span><span class="low-tag">' + i.stock + ' ' + i.unit + ' left</span></div>').join('');
 }
+document.addEventListener('click', e => {
+  const pb = e.target.closest('[data-period]');
+  if (pb) { dashPeriod = pb.dataset.period; renderDashboard(); return; }
+  const tb = e.target.closest('[data-top]');
+  if (tb) { dashTop = tb.dataset.top; renderDashboard(); }
+});
 $('refreshDashBtn').addEventListener('click', () => loadDashboard().catch(err => alert(err.message)));
 
 /* ---------- rider live location ----------
@@ -161,37 +197,63 @@ async function loadOrders() {
     const mine = data.orders.find(o => o.id === shareOrderId);
     if (!mine || mine.status !== 'Out for delivery') stopSharing();
   }
-  const host = $('ordersList');
-  host.innerHTML = '';
-  if (!data.orders.length) { host.innerHTML = '<p class="empty-note">No delivery orders yet.</p>'; return; }
-  for (const o of data.orders) host.appendChild(orderCard(o));
+  /* The board is split the way the kitchen works: new orders wait
+   * in Accept Orders until someone takes them, accepted orders run
+   * in Live Orders, and finished orders rest in Completed. */
+  const accept = data.orders.filter(o => o.status === 'Placed');
+  const live = data.orders.filter(o => ['Accepted', 'Preparing', 'Ready', 'Out for delivery'].includes(o.status));
+  const done = data.orders.filter(o => o.status === 'Delivered' || o.status === 'Cancelled').slice(0, 10);
+  $('acceptCount').textContent = accept.length ? '(' + accept.length + ')' : '';
+  $('liveCount').textContent = live.length ? '(' + live.length + ')' : '';
+  $('doneCount').textContent = done.length ? '(' + done.length + ')' : '';
+  const fill = (hostId, list, mode, emptyText) => {
+    const host = $(hostId);
+    host.innerHTML = '';
+    if (!list.length) { host.innerHTML = '<p class="empty-note">' + emptyText + '</p>'; return; }
+    for (const o of list) host.appendChild(orderCard(o, mode));
+  };
+  fill('acceptList', accept, 'accept', 'No new orders waiting.');
+  fill('liveList', live, 'live', 'No orders in the kitchen right now.');
+  fill('doneList', done, 'done', 'Nothing completed yet.');
 }
-function orderCard(o) {
+function orderCard(o, mode) {
+  mode = mode || 'live';
   const el = document.createElement('div');
   el.className = 'order-card';
   const idx = FLOW.indexOf(o.status);
-  const next = o.paymentStatus === 'pending' ? null : FLOW[idx + 1];
+  const next = (mode === 'live' && o.paymentStatus !== 'pending') ? FLOW[idx + 1] : null;
   const payLine = o.paymentStatus === 'pending'
     ? '<div class="order-meta">Payment: waiting for the customer to pay online</div>'
     : o.paymentStatus === 'paid' ? '<div class="order-meta">Payment: paid online</div>' : '';
   const items = o.items.map(i =>
     '<div><span>' + escapeHtml(i.name) + ' × ' + i.qty + (i.packing === 'plates' ? '<span class="pack-tag">Plates packing</span>' : '') + '</span><span>' + rs(i.lineTotal) + '</span></div>').join('');
-  const waBtn = o.status !== 'Delivered'
+  const waBtn = (mode !== 'done' && o.status !== 'Delivered')
     ? '<a class="btn-whatsapp" href="' + escapeHtml(o.whatsappUrl || '#') + '" target="_blank" rel="noopener">Send delivery details on WhatsApp</a>'
     : '';
+  let waitTag = '';
+  if (mode === 'accept') {
+    const mins = Math.max(0, Math.round((Date.now() - new Date(o.placedAt).getTime()) / 60000));
+    waitTag = '<span class="wait-tag' + (mins >= 15 ? ' late' : '') + '">Waiting ' + mins + ' min</span>';
+  }
+  let actions = '<span></span>';
+  if (mode === 'accept' && o.paymentStatus !== 'pending') {
+    actions = '<span class="accept-actions"><button class="btn-gold" type="button" data-advance="' + o.id + '" data-next="Accepted">Accept order</button>' +
+      '<button class="btn-decline" type="button" data-decline="' + o.id + '">Decline</button></span>';
+  } else if (next) {
+    actions = '<button class="btn-gold" data-advance="' + o.id + '" data-next="' + next + '">' + (NEXT_LABEL[next] || ('Advance to ' + next)) + '</button>';
+  }
   el.innerHTML =
-    '<div class="order-top"><span class="order-id">Order ' + o.id + '</span>' +
-    '<span class="status-pill' + (o.status === 'Delivered' ? ' done' : '') + '">' + o.status + '</span></div>' +
+    '<div class="order-top"><span class="order-id">Order ' + o.id + '</span>' + waitTag +
+    '<span class="status-pill' + (o.status === 'Delivered' ? ' done' : o.status === 'Cancelled' ? ' cancelled' : '') + '">' + o.status + '</span></div>' +
     '<div class="order-meta">Placed at ' + placedLabel(o.placedAt) + '</div>' +
     '<div class="order-customer"><strong>' + escapeHtml(o.customer.name) + '</strong> &#8226; ' + escapeHtml(o.customer.phone) +
     '<br>' + escapeHtml(o.customer.area) + '<br>' + escapeHtml(o.customer.address) + '</div>' +
     (o.deliveryPerson && o.deliveryPerson.name ? '<div class="order-meta">Delivery: ' + escapeHtml(o.deliveryPerson.name) + '</div>' : '') +
     '<div class="order-items">' + items + '</div>' +
     '<div class="order-meta">Packing: ' + escapeHtml(o.packingLabel) + ' (' + rs(o.packingCharge) + ')</div>' + payLine +
-    '<div class="order-total"><span>Total ' + rs(o.total) + '</span>' +
-    (next ? '<button class="btn-gold" data-advance="' + o.id + '" data-next="' + next + '">' + (NEXT_LABEL[next] || ('Advance to ' + next)) + '</button>' : '<span></span>') +
-    '</div>' +
-    riderPanel(o) +
+    (o.status === 'Cancelled' && o.cancelReason ? '<div class="order-meta">Reason: ' + escapeHtml(o.cancelReason) + '</div>' : '') +
+    '<div class="order-total"><span>Total ' + rs(o.total) + '</span>' + actions + '</div>' +
+    (mode === 'live' ? riderPanel(o) : '') +
     (waBtn ? '<div class="order-actions">' + waBtn + '</div>' : '');
   return el;
 }
@@ -217,6 +279,16 @@ document.addEventListener('click', async e => {
   }
   const pickCancel = e.target.closest('[data-pickup-cancel]');
   if (pickCancel) { const row = pickCancel.closest('.pick-row'); if (row) row.remove(); return; }
+  const dec = e.target.closest('[data-decline]');
+  if (dec) {
+    if (!confirm('Decline this order? The customer will see it as cancelled.')) return;
+    try {
+      await api('/api/staff/orders/' + dec.dataset.decline + '/cancel', { method: 'POST', body: JSON.stringify({}) });
+      loadOrders();
+      if (role === 'owner') loadDashboard().catch(() => {});
+    } catch (err) { alert(err.message); }
+    return;
+  }
   const adv = e.target.closest('[data-advance]');
   if (adv) {
     const id = adv.dataset.advance, next = adv.dataset.next;

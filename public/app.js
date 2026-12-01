@@ -1215,7 +1215,8 @@ const STAGE_META = {
   'Preparing': { pill: 'Cooking', title: 'Cooking', sub: 'Your food is being cooked fresh', seg: 3 },
   'Ready': { pill: 'Ready', title: 'Food ready', sub: 'Your food is ready. The delivery partner will pick it up shortly', seg: 4 },
   'Out for delivery': { pill: 'On the way', title: 'Picked up', sub: 'Your order is on the way to you', seg: 5 },
-  'Delivered': { pill: 'Delivered', title: 'Delivered', sub: 'Enjoy your meal', seg: 6 }
+  'Delivered': { pill: 'Delivered', title: 'Delivered', sub: 'Enjoy your meal', seg: 6 },
+  'Cancelled': { pill: 'Cancelled', title: 'Order cancelled', sub: 'The restaurant could not take this order', seg: 0 }
 };
 function stageMeta(status) { return STAGE_META[status] || STAGE_META['Placed']; }
 const SCOOTY_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.8" cy="17.6" r="2.3"/><circle cx="18.4" cy="17.6" r="2.3"/><path d="M5.8 17.6h6.6M12.4 17.6l-1.7-5.4H8.4M10.7 12.2h3.2l2.2 3.6M13.9 12.2l1.9-5.6h2.1"/></svg>';
@@ -1233,6 +1234,9 @@ function stageVisual(status) {
   if (status === 'Out for delivery') return '<span class="stage-scooty">' + SCOOTY_SVG + '</span>';
   if (status === 'Delivered') {
     return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M8.4 12.4l2.5 2.5 4.8-5.4"/></svg>';
+  }
+  if (status === 'Cancelled') {
+    return '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="8.6"/><path d="M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6"/></svg>';
   }
   return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 3h12v18l-2-1.6L14 21l-2-1.6L10 21l-2-1.6L6 21z"/><path d="M9 8h6M9 12h6"/></svg>';
 }
@@ -1291,7 +1295,7 @@ async function refreshOrdersBadge() {
       const r = await fetch('/api/track?order=' + encodeURIComponent(o.id) + '&phone=' + encodeURIComponent(phone));
       if (!r.ok) return;
       const d = await r.json();
-      if (d.order && d.order.status !== 'Delivered') active++;
+      if (d.order && d.order.status !== 'Delivered' && d.order.status !== 'Cancelled') active++;
     } catch (e) { /* a failed check simply does not count */ }
   }));
   if (active > 0) { badge.textContent = String(active); badge.classList.remove('hidden'); }
@@ -1323,7 +1327,7 @@ async function trackOrder(silent) {
 let trackTimer = null;
 function manageTrackTimer(status) {
   if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
-  if (status !== 'Delivered') {
+  if (status !== 'Delivered' && status !== 'Cancelled') {
     trackTimer = setInterval(() => { trackOrder(true); }, 12000);
   }
 }
@@ -1486,7 +1490,9 @@ function renderTrack(o) {
     '<div class="line-row"><span>' + escapeHtml(i.name) + ' <small>× ' + i.qty + '</small></span><span>' + rs(i.lineTotal) + '</span></div>').join('');
   $('trackResult').innerHTML =
     '<div class="track-status-line">Order #' + o.id + '</div>' +
-    stageBanner(o) + tripProgress(o) + riderBlock(o) + lines +
+    stageBanner(o) +
+    (o.status === 'Cancelled' ? '<div class="cancel-note">Reason: ' + escapeHtml(o.cancelReason || 'The kitchen could not take this order') + '</div>' : '') +
+    tripProgress(o) + riderBlock(o) + lines +
     '<div class="line-row"><span>' + escapeHtml(o.packingLabel) + '</span><span>' + rs(o.packingCharge) + '</span></div>' +
     '<div class="line-row bill-total"><span>Total</span><span>' + rs(o.total) + '</span></div>' +
     '<button class="btn-ghost" id="trackRefreshBtn" type="button">Refresh status</button>';

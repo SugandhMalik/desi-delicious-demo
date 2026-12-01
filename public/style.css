@@ -291,6 +291,11 @@ input:focus, textarea:focus { outline: none; border-color: rgba(231, 200, 127, 0
 .track-card { margin-top: 16px; }
 .track-status-line { font-size: 15.5px; margin: 15px 0 11px; color: var(--cream-soft); }
 .track-status-line strong { color: var(--gold-pale); }
+.cancel-note {
+  font-size: 13.5px; color: #ffb59d; line-height: 1.55;
+  background: rgba(214, 96, 57, 0.1); border: 1px solid rgba(255, 171, 145, 0.4);
+  border-radius: 14px; padding: 11px 14px; margin: 0 0 13px;
+}
 .track-steps { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 13px; }
 .track-step {
   font-size: 12px; font-weight: 750; padding: 6px 11px; border-radius: 999px;
