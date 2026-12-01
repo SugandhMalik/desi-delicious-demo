@@ -63,8 +63,18 @@ function defaultSettings() {
       normalDelivery: PACKING.normal.charge, platesDelivery: PACKING.platespack.charge,
       polythene: PACKING.polythene.charge, platesPerPlate: PACKING.plates.perPlate
     },
-    deliveryPerson: { name: '', whatsapp: '' }
+    deliveryPerson: { name: '', whatsapp: '' },
+    deliveryTeam: []
   };
+}
+
+/* The delivery team: every person the outlet can send an order with.
+ * Older state only knows the single deliveryPerson; that person is
+ * the team until the owner saves a team of their own. */
+function deliveryTeamOf(s) {
+  if (Array.isArray(s.deliveryTeam) && s.deliveryTeam.length) return s.deliveryTeam;
+  const dp = s.deliveryPerson;
+  return (dp && dp.whatsapp) ? [{ name: dp.name || '', whatsapp: dp.whatsapp }] : [];
 }
 
 /* ---------------- time helpers (Asia/Calcutta) ---------------- */
@@ -203,6 +213,10 @@ function loadState() {
       if (state.settings.packing.normalDelivery === undefined) state.settings.packing.normalDelivery = PACKING.normal.charge;
       if (state.settings.packing.platesDelivery === undefined) state.settings.packing.platesDelivery = PACKING.platespack.charge;
       if (!state.settings.deliveryPerson) state.settings.deliveryPerson = { name: '', whatsapp: '' };
+      if (!Array.isArray(state.settings.deliveryTeam)) {
+        const dp = state.settings.deliveryPerson;
+        state.settings.deliveryTeam = (dp && dp.whatsapp) ? [{ name: dp.name || '', whatsapp: dp.whatsapp }] : [];
+      }
       if (!Array.isArray(state.customers)) state.customers = [];
       for (const c of state.customers) if (!Array.isArray(c.addresses)) c.addresses = [];
     }
@@ -791,7 +805,11 @@ function buildDeliveryMessage(order, outletName) {
 function buildWhatsAppLink(order, settings) {
   const s = settings || defaultSettings();
   const text = encodeURIComponent(buildDeliveryMessage(order, s.outletName));
-  const num = String((s.deliveryPerson && s.deliveryPerson.whatsapp) || '').replace(/\D/g, '');
+  /* The message goes to the person carrying this order once one is
+   * chosen at pickup; before that it goes to the first team member. */
+  const own = order.deliveryPerson ? String(order.deliveryPerson.whatsapp || '').replace(/\D/g, '') : '';
+  const team = deliveryTeamOf(s);
+  const num = own || (team.length ? String(team[0].whatsapp || '').replace(/\D/g, '') : '');
   if (num.length === 10) return 'https://wa.me/91' + num + '?text=' + text;
   return 'https://wa.me/?text=' + text;
 }
@@ -844,6 +862,7 @@ function trackOrder(req, res, url) {
       packingLabel: order.packingLabel, packingCharge: order.packingCharge,
       paymentStatus: order.paymentStatus || 'paid',
       total: order.total, placedAt: order.placedAt, rider,
+      deliveryPerson: order.deliveryPerson ? { name: order.deliveryPerson.name } : null,
       point: validLatLng(order.customer.lat, order.customer.lng) ? { lat: order.customer.lat, lng: order.customer.lng } : null
     }
   });
@@ -852,8 +871,9 @@ function trackOrder(req, res, url) {
 /* ---------------- staff api ---------------- */
 function staffOrders(res) {
   const list = state.orders.slice().reverse().map(o => ({ ...o, whatsappUrl: buildWhatsAppLink(o, state.settings) }));
-  const dp = state.settings.deliveryPerson || { name: '', whatsapp: '' };
-  return sendJson(res, 200, { orders: list, delivery: { name: dp.name || '', whatsapp: dp.whatsapp || '' } });
+  const team = deliveryTeamOf(state.settings);
+  const first = team.length ? team[0] : { name: '', whatsapp: '' };
+  return sendJson(res, 200, { orders: list, delivery: { name: first.name || '', whatsapp: first.whatsapp || '' }, deliveryTeam: team });
 }
 function staffDashboard(res) {
   const today = istDateKey();
@@ -899,11 +919,25 @@ async function staffSaveSettings(req, res) {
       platesDelivery: Number.isInteger(pd) && pd >= 0 && pd <= 1000 ? pd : s.packing.platesDelivery
     };
   }
-  if (body.deliveryPerson !== undefined) {
+  if (body.deliveryTeam !== undefined) {
+    if (!Array.isArray(body.deliveryTeam)) return sendJson(res, 400, { error: 'Delivery team looks wrong' });
+    if (body.deliveryTeam.length > 20) return sendJson(res, 400, { error: 'Too many delivery persons' });
+    const team = [];
+    for (const p of body.deliveryTeam) {
+      const name = cleanLine(p && p.name, 60);
+      const num = String((p && p.whatsapp) || '').replace(/\D/g, '');
+      if (!name) return sendJson(res, 400, { error: 'Every delivery person needs a name' });
+      if (num.length !== 10) return sendJson(res, 400, { error: 'Delivery WhatsApp numbers must be 10 digits' });
+      if (!team.some(t => t.whatsapp === num)) team.push({ name, whatsapp: num });
+    }
+    s.deliveryTeam = team;
+    s.deliveryPerson = team.length ? { name: team[0].name, whatsapp: team[0].whatsapp } : { name: '', whatsapp: '' };
+  } else if (body.deliveryPerson !== undefined) {
     const name = cleanLine(body.deliveryPerson && body.deliveryPerson.name, 60);
     const num = String((body.deliveryPerson && body.deliveryPerson.whatsapp) || '').replace(/\D/g, '');
     if (num && num.length !== 10) return sendJson(res, 400, { error: 'Delivery WhatsApp number must be 10 digits' });
     s.deliveryPerson = { name, whatsapp: num };
+    s.deliveryTeam = num ? [{ name, whatsapp: num }] : [];
   }
   saveState();
   return sendJson(res, 200, { settings: s });
@@ -928,6 +962,18 @@ async function staffAdvance(req, res, id) {
   if (order.paymentStatus === 'pending') return sendJson(res, 400, { error: 'Payment is still pending for this order' });
   const idx = ORDER_FLOW.indexOf(order.status);
   if (ORDER_FLOW[idx + 1] !== next) return sendJson(res, 400, { error: 'Status can only move one step forward' });
+  /* Pickup is where the kitchen says who is carrying the order. When
+   * the outlet has a delivery team, one of them must be chosen; the
+   * customer then sees that name on their tracking screen. */
+  if (next === 'Out for delivery') {
+    const team = deliveryTeamOf(state.settings);
+    if (team.length) {
+      const wanted = String(body.deliveryPerson || '').trim().slice(0, 60);
+      const chosen = team.find(t => t.name === wanted);
+      if (!chosen) return sendJson(res, 400, { error: 'Choose who is picking up this order' });
+      order.deliveryPerson = { name: chosen.name, whatsapp: chosen.whatsapp };
+    }
+  }
   order.status = next;
   /* Delivered ends live location sharing for good. */
   if (next === 'Delivered') order.rider = null;
