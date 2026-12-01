@@ -1132,10 +1132,14 @@ async function staffAdvance(req, res, id) {
   if (order.paymentStatus === 'pending') return sendJson(res, 400, { error: 'Payment is still pending for this order' });
   const idx = ORDER_FLOW.indexOf(order.status);
   if (ORDER_FLOW[idx + 1] !== next) return sendJson(res, 400, { error: 'Status can only move one step forward' });
+  /* Accepting an order starts the cooking straight away: there is
+   * no separate start cooking step for the kitchen to mark, so an
+   * accept lands the order directly in Preparing. */
+  const target = (order.status === 'Placed' && next === 'Accepted') ? 'Preparing' : next;
   /* Pickup is where the kitchen says who is carrying the order. When
    * the outlet has a delivery team, one of them must be chosen; the
    * customer then sees that name on their tracking screen. */
-  if (next === 'Out for delivery') {
+  if (target === 'Out for delivery') {
     const team = deliveryTeamOf(state.settings);
     if (team.length) {
       const wanted = String(body.deliveryPerson || '').trim().slice(0, 60);
@@ -1144,9 +1148,9 @@ async function staffAdvance(req, res, id) {
       order.deliveryPerson = { name: chosen.name, whatsapp: chosen.whatsapp };
     }
   }
-  order.status = next;
+  order.status = target;
   /* Delivered ends live location sharing for good. */
-  if (next === 'Delivered') order.rider = null;
+  if (target === 'Delivered') order.rider = null;
   saveState();
   return sendJson(res, 200, { order });
 }
