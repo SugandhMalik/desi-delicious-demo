@@ -77,6 +77,7 @@ async function initAuth() {
     if (!res.ok) throw new Error('no session');
     const data = await res.json();
     customer = { ...(customer || {}), ...data.customer };
+    if (Array.isArray(data.customer.addresses)) savedAddresses = data.customer.addresses;
     saveSession();
     showLoggedIn();
   } catch (e) {
@@ -131,6 +132,7 @@ $('verifyOtpBtn').addEventListener('click', async () => {
     }
     authToken = data.token;
     customer = { ...(customer || {}), ...data.customer };
+    if (Array.isArray(data.customer.addresses)) savedAddresses = data.customer.addresses;
     saveSession();
     showLoggedIn();
     document.querySelector('.menu-intro')?.scrollIntoView({ behavior: 'smooth' });
@@ -142,40 +144,219 @@ $('verifyOtpBtn').addEventListener('click', async () => {
 });
 
 /* ---------- location, from the top bar ----------
- * There is no delivery details card on the home page. The
- * location lives behind the location line at the top, and the
- * checkout asks for it again when an order is placed. */
-function openLocModal() {
+ * The location lives behind the location line at the top, as a
+ * Zomato style address book. Select a location shows the saved
+ * addresses; Add Address searches places, offers the current
+ * location, nearby places and recent places; picking one opens
+ * the delivery details: the map pin, the address details, who to
+ * contact, a Home, Work or Other label and an optional door
+ * photo. Saved addresses live on the server against the login. */
+let savedAddresses = [];
+let detPlace = null;
+let detReturn = 'add';
+let addrLabel = 'Home';
+let addrContact = 'self';
+let addrPhoto = '';
+
+function locView(name) {
+  $('locViewMain').classList.toggle('hidden', name !== 'main');
+  $('locViewAdd').classList.toggle('hidden', name !== 'add');
+  $('locViewDetails').classList.toggle('hidden', name !== 'details');
+  $('locTitle').textContent = name === 'main' ? 'Select a location' : name === 'add' ? 'Add Address' : 'Delivery details';
+}
+async function openLocModal() {
   if (!customer) return;
   $('locName').value = customer.name || '';
-  $('locArea').value = customer.area || '';
-  $('locAddress').value = customer.address || '';
   $('locError').textContent = '';
+  $('locUseCurrentSub').textContent = 'Tap to detect where you are';
+  $('addUseCurrentSub').textContent = 'Use the place you are at now';
   $('mapPicker').classList.add('hidden');
-  $('locLiveStatus').textContent = hasLoc(customer)
-    ? 'Live tracking point: saved on this phone.'
-    : 'No location point saved yet.';
+  locView('main');
+  renderSavedAddresses();
   $('locModal').classList.remove('hidden');
+  loadAddresses();
 }
 $('topLocBtn').addEventListener('click', openLocModal);
 $('avatarBtn').addEventListener('click', openLocModal);
 $('locCloseBtn').addEventListener('click', () => $('locModal').classList.add('hidden'));
-$('locSaveBtn').addEventListener('click', async () => {
+$('locBackFromAddBtn').addEventListener('click', () => locView('main'));
+$('locBackFromDetailsBtn').addEventListener('click', () => locView(detReturn));
+/* The name still edits from the main view: it saves on change,
+ * the way it used to save with the old Save button. */
+$('locName').addEventListener('change', async () => {
   const name = $('locName').value.trim();
-  const area = $('locArea').value.trim();
-  const address = $('locAddress').value.trim();
-  if (!name) { $('locError').textContent = 'Please add your name.'; return; }
+  if (!name || !customer || name === customer.name) return;
   try {
-    const res = await fetch('/api/auth/profile', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken }, body: JSON.stringify({ name, area, address }) });
+    const res = await fetch('/api/auth/profile', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken }, body: JSON.stringify({ name }) });
     const data = await res.json();
-    if (!res.ok) { $('locError').textContent = data.error || 'Could not save.'; return; }
+    if (!res.ok) { $('locError').textContent = data.error || 'Could not save your name.'; return; }
     customer = { ...customer, ...data.customer };
+    if (Array.isArray(data.customer.addresses)) savedAddresses = data.customer.addresses;
     saveSession();
-    showLoggedIn();
+    $('avatarInitial').textContent = customer.name.trim().charAt(0).toUpperCase();
+    paintReceiverSelf();
+  } catch (e) { /* the name saves again on the next change */ }
+});
+
+/* ---------- saved addresses ---------- */
+async function loadAddresses() {
+  if (!authToken) return;
+  try {
+    const res = await fetch('/api/auth/addresses', { headers: { 'x-desi-token': authToken } });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (Array.isArray(data.addresses)) {
+      savedAddresses = data.addresses;
+      renderSavedAddresses();
+    }
+  } catch (e) { /* the list keeps its last render */ }
+}
+function haversineClient(aLat, aLng, bLat, bLng) {
+  const R = 6371000;
+  const rad = d => d * Math.PI / 180;
+  const dLat = rad(bLat - aLat), dLng = rad(bLng - aLng);
+  const s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return Math.round(2 * R * Math.asin(Math.sqrt(s)));
+}
+function distanceFromOutlet(a) {
+  if (typeof a.lat !== 'number' || typeof a.lng !== 'number') return '';
+  const m = haversineClient(MAP_DEFAULT.lat, MAP_DEFAULT.lng, a.lat, a.lng);
+  if (m < 1000) return Math.max(10, Math.round(m / 10) * 10) + ' m';
+  return (m / 1000).toFixed(1) + ' km';
+}
+function renderSavedAddresses() {
+  const host = $('savedAddrList');
+  if (!host) return;
+  if (!savedAddresses.length) {
+    host.innerHTML = '<p class="addr-empty">No saved addresses yet. Add one and it will be here for your next order.</p>';
+    return;
+  }
+  host.innerHTML = savedAddresses.map(a => {
+    const recv = a.contact === 'other'
+      ? (a.receiverName || '') + ', ' + (a.receiverPhone || '')
+      : (customer ? customer.name || '' : '') + ', ' + (customer ? customer.phone || '' : '');
+    const dist = distanceFromOutlet(a);
+    return '<div class="addr-card" data-addr="' + escapeHtml(a.id) + '">' +
+      '<div class="addr-card-top"><span class="addr-label">' + escapeHtml(a.label) + '</span>' +
+      (dist ? '<span class="addr-dist">' + dist + '</span>' : '') +
+      '<button type="button" class="addr-remove" data-remove-addr="' + escapeHtml(a.id) + '" aria-label="Remove this address">×</button></div>' +
+      '<div class="addr-area">' + escapeHtml(a.area) + '</div>' +
+      '<div class="addr-full">' + escapeHtml(a.address) + '</div>' +
+      '<div class="addr-recv">' + escapeHtml(recv) + '</div>' +
+      '</div>';
+  }).join('');
+  host.querySelectorAll('[data-addr]').forEach(card => card.addEventListener('click', e => {
+    if (e.target.closest('[data-remove-addr]')) return;
+    selectSavedAddress(card.dataset.addr);
+  }));
+  host.querySelectorAll('[data-remove-addr]').forEach(btn => btn.addEventListener('click', e => {
+    e.stopPropagation();
+    deleteAddress(btn.dataset.removeAddr);
+  }));
+}
+async function selectSavedAddress(id) {
+  const a = savedAddresses.find(x => x.id === id);
+  if (!a) return;
+  try {
+    const res = await fetch('/api/auth/addresses/' + encodeURIComponent(id) + '/select', { method: 'POST', headers: { 'x-desi-token': authToken } });
+    const data = await res.json();
+    if (!res.ok) { $('locError').textContent = data.error || 'Could not select that address.'; return; }
+    customer = { ...customer, ...data.customer };
+    if (Array.isArray(data.customer.addresses)) savedAddresses = data.customer.addresses;
+    if (typeof a.lat === 'number' && typeof a.lng === 'number') {
+      customer.lat = a.lat;
+      customer.lng = a.lng;
+      pendingLoc = { lat: a.lat, lng: a.lng };
+    } else {
+      delete customer.lat;
+      delete customer.lng;
+      pendingLoc = null;
+    }
+    saveSession();
+    paintLocBtn();
     $('locModal').classList.add('hidden');
   } catch (e) {
     $('locError').textContent = 'Could not reach the outlet. Please try again.';
   }
+}
+async function deleteAddress(id) {
+  try {
+    const res = await fetch('/api/auth/addresses/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'x-desi-token': authToken } });
+    if (!res.ok) return;
+    savedAddresses = savedAddresses.filter(a => a.id !== id);
+    renderSavedAddresses();
+  } catch (e) { /* the card stays if the outlet cannot be reached */ }
+}
+
+/* ---------- recent places on this phone ---------- */
+function recentPlaces() {
+  try { return JSON.parse(localStorage.getItem('desi_recent_places') || '[]'); } catch (e) { return []; }
+}
+function rememberPlace(place) {
+  if (!place || (!place.name && !place.display)) return;
+  try {
+    const key = (place.name || '') + '|' + (place.display || '');
+    const list = recentPlaces().filter(p => ((p.name || '') + '|' + (p.display || '')) !== key);
+    list.unshift({
+      name: place.name || '', display: place.display || '',
+      lat: typeof place.lat === 'number' ? place.lat : null,
+      lng: typeof place.lng === 'number' ? place.lng : null
+    });
+    localStorage.setItem('desi_recent_places', JSON.stringify(list.slice(0, 5)));
+  } catch (e) { /* private mode */ }
+}
+function renderRecent() {
+  const list = recentPlaces();
+  $('recentWrap').classList.toggle('hidden', !list.length);
+  renderPlaceList($('recentList'), list);
+}
+
+/* ---------- add address: search, nearby, current ---------- */
+function renderPlaceList(host, places) {
+  if (!host) return;
+  host.innerHTML = places.map((pl, i) =>
+    '<button type="button" class="place-row" data-place="' + i + '">' +
+    '<span class="place-row-main"><span class="place-row-name">' + escapeHtml(pl.name || (pl.display ? pl.display.split(',')[0].trim() : 'Pinned point')) + '</span>' +
+    '<span class="place-row-addr">' + escapeHtml(pl.display || '') + '</span></span>' +
+    (typeof pl.distanceM === 'number' ? '<span class="place-row-dist">' + (pl.distanceM < 1000 ? pl.distanceM + ' m' : (pl.distanceM / 1000).toFixed(1) + ' km') + '</span>' : '') +
+    '</button>').join('');
+  host.querySelectorAll('[data-place]').forEach(btn => btn.addEventListener('click', () => {
+    const pl = places[Number(btn.dataset.place)];
+    if (pl) startDetails(pl, { from: 'add' });
+  }));
+}
+let placeSearchTimer = null;
+$('addrSearch').addEventListener('input', e => {
+  const q = e.target.value.trim();
+  clearTimeout(placeSearchTimer);
+  if (q.length < 3) { $('addrSearchResults').innerHTML = ''; return; }
+  placeSearchTimer = setTimeout(async () => {
+    try {
+      const r = await fetch('/api/places/search?q=' + encodeURIComponent(q));
+      const d = await r.json();
+      renderPlaceList($('addrSearchResults'), Array.isArray(d.results) ? d.results : []);
+    } catch (err) { $('addrSearchResults').innerHTML = ''; }
+  }, 350);
+});
+async function loadNearby(lat, lng) {
+  try {
+    const r = await fetch('/api/places/nearby?lat=' + lat + '&lng=' + lng);
+    const d = await r.json();
+    const places = Array.isArray(d.results) ? d.results : [];
+    $('nearbyWrap').classList.toggle('hidden', !places.length);
+    if (places.length) renderPlaceList($('nearbyList'), places);
+  } catch (e) { $('nearbyWrap').classList.add('hidden'); }
+}
+$('locAddBtn').addEventListener('click', () => {
+  $('addrSearch').value = '';
+  $('addrSearchResults').innerHTML = '';
+  $('addError').textContent = '';
+  renderRecent();
+  locView('add');
+});
+$('addSetOnMapBtn').addEventListener('click', () => {
+  startDetails({ name: '', display: '', lat: null, lng: null }, { from: 'add', openMapPicker: true });
 });
 
 /* Optional delivery point for live rider tracking. Captured only
@@ -195,12 +376,185 @@ function captureLocation(statusEl, after) {
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
   );
 }
-$('locLiveBtn').addEventListener('click', () => captureLocation($('locLiveStatus'), loc => {
-  customer = { ...customer, lat: loc.lat, lng: loc.lng };
-  saveSession();
-}));
+/* Use current location: GPS, then the server names the place,
+ * then the delivery details open with that place. */
+function useCurrentLocation(subEl, from) {
+  if (!navigator.geolocation) { subEl.textContent = 'This phone cannot share its location.'; return; }
+  subEl.textContent = 'Getting your location, please allow it on the prompt.';
+  navigator.geolocation.getCurrentPosition(
+    async pos => {
+      const lat = pos.coords.latitude, lng = pos.coords.longitude;
+      pendingLoc = { lat, lng };
+      customer = { ...customer, lat, lng };
+      saveSession();
+      let place = { name: '', display: '', lat, lng };
+      try {
+        const r = await fetch('/api/places/reverse?lat=' + lat + '&lng=' + lng);
+        const d = await r.json();
+        if (d && (d.name || d.display)) place = { name: d.name || '', display: d.display || '', lat, lng };
+      } catch (e) { /* the point still carries the place */ }
+      subEl.textContent = place.display || 'Location found';
+      loadNearby(lat, lng);
+      startDetails(place, { from });
+    },
+    () => { subEl.textContent = 'Location was not shared. You can still set the point on the map.'; },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+  );
+}
+$('locUseCurrentBtn').addEventListener('click', () => useCurrentLocation($('locUseCurrentSub'), 'main'));
+$('addUseCurrentBtn').addEventListener('click', () => useCurrentLocation($('addUseCurrentSub'), 'add'));
 $('coLocBtn').addEventListener('click', () => captureLocation($('coLocStatus')));
-$('coMapBtn').addEventListener('click', () => { openLocModal(); openMap(); });
+$('coMapBtn').addEventListener('click', () => {
+  if (!customer) return;
+  openLocModal();
+  startDetails(
+    { name: customer.area || '', display: customer.address || '', lat: hasLoc(customer) ? customer.lat : null, lng: hasLoc(customer) ? customer.lng : null },
+    { from: 'main', openMapPicker: true }
+  );
+});
+
+/* ---------- delivery details ---------- */
+function startDetails(place, opts) {
+  opts = opts || {};
+  detPlace = {
+    name: place && place.name ? place.name : '',
+    display: place && place.display ? place.display : '',
+    lat: place && typeof place.lat === 'number' ? place.lat : null,
+    lng: place && typeof place.lng === 'number' ? place.lng : null
+  };
+  detReturn = opts.from || 'add';
+  addrContact = 'self';
+  addrLabel = 'Home';
+  addrPhoto = '';
+  $('addrPhotoInput').value = '';
+  $('addrPhotoPreview').removeAttribute('src');
+  $('addrPhotoPreview').classList.add('hidden');
+  $('detDetails').value = '';
+  $('recvName').value = '';
+  $('recvPhone').value = '';
+  $('detError').textContent = '';
+  $('detLocStatus').textContent = '';
+  if (detPlace.lat !== null && detPlace.lng !== null) pendingLoc = { lat: detPlace.lat, lng: detPlace.lng };
+  paintPlaceCard();
+  paintContact();
+  paintLabelChips();
+  paintReceiverSelf();
+  locView('details');
+  if (opts.openMapPicker) openMap();
+  else $('mapPicker').classList.add('hidden');
+}
+function paintPlaceCard() {
+  if (!detPlace) return;
+  const name = detPlace.name || (detPlace.display ? detPlace.display.split(',')[0].trim() : '');
+  $('detPlaceName').textContent = name || 'Set your point on the map';
+  $('detPlaceAddr').textContent = detPlace.display || (detPlace.lat !== null ? 'Point set on the map' : 'Use current location or set the point on the map');
+}
+function paintReceiverSelf() {
+  $('receiverSelf').innerHTML = '<span class="receiver-line">' +
+    escapeHtml(customer && customer.name ? customer.name : '') + ', ' +
+    escapeHtml(customer && customer.phone ? customer.phone : '') + '</span>';
+}
+function paintContact() {
+  $('contactSelfBtn').classList.toggle('on', addrContact === 'self');
+  $('contactOtherBtn').classList.toggle('on', addrContact === 'other');
+  $('receiverSelf').classList.toggle('hidden', addrContact !== 'self');
+  $('receiverOther').classList.toggle('hidden', addrContact !== 'other');
+}
+$('contactSelfBtn').addEventListener('click', () => { addrContact = 'self'; paintContact(); });
+$('contactOtherBtn').addEventListener('click', () => { addrContact = 'other'; paintContact(); });
+function paintLabelChips() {
+  document.querySelectorAll('#labelChips .label-chip').forEach(ch => ch.classList.toggle('on', ch.dataset.label === addrLabel));
+}
+$('labelChips').addEventListener('click', e => {
+  const ch = e.target.closest('[data-label]');
+  if (!ch) return;
+  addrLabel = ch.dataset.label;
+  paintLabelChips();
+});
+$('addrPhotoInput').addEventListener('change', () => {
+  const file = $('addrPhotoInput').files && $('addrPhotoInput').files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const scale = Math.min(1, 720 / img.naturalWidth);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    addrPhoto = canvas.toDataURL('image/jpeg', 0.72);
+    URL.revokeObjectURL(url);
+    $('addrPhotoPreview').src = addrPhoto;
+    $('addrPhotoPreview').classList.remove('hidden');
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); $('detError').textContent = 'That image could not be read.'; };
+  img.src = url;
+});
+$('detUseCurrentBtn').addEventListener('click', () => {
+  captureLocation($('detLocStatus'), loc => {
+    if (detPlace) { detPlace.lat = loc.lat; detPlace.lng = loc.lng; }
+    mapCenter = { lat: loc.lat, lng: loc.lng };
+    if (!$('mapPicker').classList.contains('hidden')) renderMap();
+    $('detLocStatus').textContent = 'Point set from your current location.';
+    loadNearby(loc.lat, loc.lng);
+    fetch('/api/places/reverse?lat=' + loc.lat + '&lng=' + loc.lng)
+      .then(r => r.json())
+      .then(d => {
+        if (d && (d.name || d.display) && detPlace) {
+          detPlace.name = d.name || detPlace.name;
+          detPlace.display = d.display || detPlace.display;
+          paintPlaceCard();
+        }
+      })
+      .catch(() => {});
+  });
+});
+$('detMapBtn').addEventListener('click', openMap);
+$('addrSaveBtn').addEventListener('click', async () => {
+  $('detError').textContent = '';
+  if (!detPlace) { $('detError').textContent = 'Please pick a place first.'; return; }
+  let area = (detPlace.name || (detPlace.display ? detPlace.display.split(',')[0].trim() : '')).trim();
+  let display = detPlace.display;
+  if (!area && detPlace.lat !== null && detPlace.lng !== null) {
+    /* The point is set even if its name is still landing from
+     * the lookup: the address saves against the pinned point. */
+    display = 'Pinned point at ' + detPlace.lat.toFixed(4) + ', ' + detPlace.lng.toFixed(4);
+    area = 'Pinned point';
+  }
+  if (!area) { $('detError').textContent = 'Please pick a place or set your point on the map first.'; return; }
+  const details = $('detDetails').value.trim();
+  const address = [display, details].filter(Boolean).join(', ');
+  const body = {
+    label: addrLabel,
+    area,
+    address,
+    lat: detPlace.lat,
+    lng: detPlace.lng,
+    contact: addrContact,
+    receiverName: addrContact === 'other' ? $('recvName').value.trim() : '',
+    receiverPhone: addrContact === 'other' ? $('recvPhone').value.replace(/\D/g, '').slice(-10) : '',
+    photo: addrPhoto || ''
+  };
+  if (addrContact === 'other') {
+    if (!body.receiverName) { $('detError').textContent = 'Please add the receiver name.'; return; }
+    if (body.receiverPhone.length !== 10) { $('detError').textContent = 'Please add a valid 10 digit receiver phone.'; return; }
+  }
+  $('addrSaveBtn').disabled = true;
+  try {
+    const res = await fetch('/api/auth/addresses', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken }, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) { $('detError').textContent = data.error || 'Could not save the address.'; return; }
+    savedAddresses = [...savedAddresses, data.address];
+    rememberPlace({ name: area, display, lat: detPlace.lat, lng: detPlace.lng });
+    renderSavedAddresses();
+    locView('main');
+    await selectSavedAddress(data.address.id);
+  } catch (e) {
+    $('detError').textContent = 'Could not reach the outlet. Please try again.';
+  } finally {
+    $('addrSaveBtn').disabled = false;
+  }
+});
 
 /* ---------- map pin picker ----------
  * A lightweight OpenStreetMap tile map with the pin fixed at the
@@ -244,12 +598,12 @@ function renderMap() {
   tiles.innerHTML = html;
 }
 function openMap() {
-  mapCenter = hasLoc(customer) ? { lat: customer.lat, lng: customer.lng }
+  mapCenter = (detPlace && typeof detPlace.lat === 'number' && typeof detPlace.lng === 'number') ? { lat: detPlace.lat, lng: detPlace.lng }
+    : hasLoc(customer) ? { lat: customer.lat, lng: customer.lng }
     : (pendingLoc ? { lat: pendingLoc.lat, lng: pendingLoc.lng } : { lat: MAP_DEFAULT.lat, lng: MAP_DEFAULT.lng });
   $('mapPicker').classList.remove('hidden');
   requestAnimationFrame(renderMap);
 }
-$('mapOpenBtn').addEventListener('click', openMap);
 $('mapCancelBtn').addEventListener('click', () => $('mapPicker').classList.add('hidden'));
 $('mapZoomIn').addEventListener('click', () => { if (mapZ < 19) { mapZ++; renderMap(); } });
 $('mapZoomOut').addEventListener('click', () => { if (mapZ > 15) { mapZ--; renderMap(); } });
@@ -259,9 +613,34 @@ $('mapSaveBtn').addEventListener('click', () => {
   customer = { ...customer, lat: pendingLoc.lat, lng: pendingLoc.lng };
   saveSession();
   $('mapPicker').classList.add('hidden');
-  $('locLiveStatus').textContent = 'Location point saved from the map. You can follow your rider live once your order leaves.';
-  $('coLocStatus').textContent = 'Location saved from the map. You can follow your rider live once your order leaves.';
+  $('coLocStatus').textContent = 'Location point saved from the map. You can follow your rider live once your order leaves.';
   $('mapStatus').textContent = '';
+  if (detPlace) {
+    detPlace.lat = pendingLoc.lat;
+    detPlace.lng = pendingLoc.lng;
+    $('detLocStatus').textContent = 'Point saved from the map.';
+    if (!detPlace.name && !detPlace.display) {
+      fetch('/api/places/reverse?lat=' + pendingLoc.lat + '&lng=' + pendingLoc.lng)
+        .then(r => r.json())
+        .then(d => {
+          if (!detPlace) return;
+          if (d && (d.name || d.display)) {
+            detPlace.name = d.name || '';
+            detPlace.display = d.display || '';
+          } else {
+            detPlace.display = 'Pinned point at ' + pendingLoc.lat.toFixed(4) + ', ' + pendingLoc.lng.toFixed(4);
+          }
+          paintPlaceCard();
+        })
+        .catch(() => {
+          if (detPlace && !detPlace.display) {
+            detPlace.display = 'Pinned point at ' + pendingLoc.lat.toFixed(4) + ', ' + pendingLoc.lng.toFixed(4);
+            paintPlaceCard();
+          }
+        });
+    }
+    paintPlaceCard();
+  }
 });
 const mapStageEl = $('mapStage');
 mapStageEl.addEventListener('pointerdown', e => {
@@ -1028,7 +1407,7 @@ function riderBlock(o) {
       (hasHome ? ' data-hlat="' + o.point.lat + '" data-hlng="' + o.point.lng + '"' : '') +
       '><div class="track-tiles"></div>' +
       '<svg class="track-route"><polyline points="" stroke-dasharray="8 6" opacity="0.95"/></svg>' +
-      '<div class="track-pin rider-pin"><span class="scooty-badge">' + SCOOTY_SVG + '</span><span class="pin-label">Delivery partner</span></div>' +
+      '<div class="track-pin rider-pin"><img class="rider-bike-img" src="/assets/rider-bike.png" alt="Delivery partner"><span class="pin-label">Delivery partner</span></div>' +
       (hasHome ? '<div class="track-pin home-pin"><span class="pin-dot gold"></span><span class="pin-label">You</span></div>' : '') +
       '</div>'
     : '';

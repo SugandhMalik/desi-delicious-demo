@@ -604,3 +604,91 @@ input:focus, textarea:focus { outline: none; border-color: rgba(231, 200, 127, 0
 .inside-text { margin: 0; font-size: 14px; line-height: 1.5; color: rgba(247,240,223,0.85); }
 .sheet-action { margin-top: 16px; display: flex; align-items: center; gap: 12px; }
 .sheet-total { font-weight: 800; color: var(--gold-light); }
+
+/* Rider marker on the live track map: Sam's own delivery bike
+ * artwork, standing on the map where the pin used to be. */
+.rider-bike-img { height: 56px; width: auto; display: block; filter: drop-shadow(0 5px 7px rgba(0, 0, 0, 0.5)); }
+
+/* ---------- address book (Select a location) ---------- */
+.addr-heading {
+  margin: 20px 2px 9px; font-size: 11.5px; font-weight: 800;
+  letter-spacing: 0.16em; text-transform: uppercase; color: var(--sage);
+}
+.addr-back { margin-bottom: 12px; }
+.addr-use-current {
+  display: block; width: 100%; text-align: left; cursor: pointer; font-family: inherit;
+  background: linear-gradient(165deg, rgba(248, 241, 222, 0.05), transparent 44%), linear-gradient(180deg, var(--surface-soft), #0d261f);
+  border: 1px solid rgba(53, 168, 107, 0.5); border-radius: 16px; padding: 13px 15px; margin-top: 4px;
+}
+.addr-use-title { display: block; font-size: 15.5px; font-weight: 800; color: var(--green-light); }
+.addr-use-sub { display: block; margin-top: 3px; font-size: 13px; line-height: 1.45; color: var(--cream-soft); }
+.addr-add-row {
+  display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; cursor: pointer; font-family: inherit;
+  background: rgba(248, 241, 222, 0.03); color: var(--gold-pale);
+  border: 1px solid rgba(248, 241, 222, 0.16); border-radius: 16px; padding: 13px 15px; margin-top: 10px;
+  font-size: 15px; font-weight: 800;
+}
+.addr-plus { color: var(--green-light); font-size: 17px; font-weight: 800; }
+.addr-empty { font-size: 13.5px; line-height: 1.55; color: var(--sage); margin: 2px 2px 6px; }
+.addr-card {
+  position: relative; cursor: pointer;
+  background: linear-gradient(165deg, rgba(248, 241, 222, 0.05), transparent 44%), linear-gradient(180deg, var(--surface-soft), #0d261f);
+  border: 1px solid rgba(231, 200, 127, 0.28); border-radius: 16px; padding: 13px 15px; margin-bottom: 10px;
+}
+.addr-card:active { border-color: rgba(231, 200, 127, 0.65); }
+.addr-card-top { display: flex; align-items: center; gap: 9px; }
+.addr-label {
+  font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #231a05; background: var(--gold); border-radius: 999px; padding: 3px 10px;
+}
+.addr-dist { font-size: 12.5px; font-weight: 700; color: var(--sage); }
+.addr-remove {
+  margin-left: auto; width: 26px; height: 26px; border-radius: 50%; flex: none;
+  border: 1px solid rgba(232, 217, 174, 0.45); background: transparent; color: var(--cream);
+  font-size: 15px; line-height: 1; cursor: pointer; padding: 0; font-family: inherit;
+}
+.addr-area { margin-top: 8px; font-size: 15.5px; font-weight: 800; color: var(--cream); }
+.addr-full { margin-top: 2px; font-size: 13.5px; line-height: 1.5; color: var(--cream-soft); }
+.addr-recv { margin-top: 5px; font-size: 12.5px; color: var(--sage); }
+.addr-search { margin: 2px 0 10px; }
+.place-row {
+  display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; cursor: pointer; font-family: inherit;
+  background: rgba(248, 241, 222, 0.03); border: 1px solid rgba(248, 241, 222, 0.13); border-radius: 14px;
+  padding: 11px 13px; margin-bottom: 8px; color: var(--cream);
+}
+.place-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.place-row-name { font-size: 14.5px; font-weight: 800; color: var(--cream); }
+.place-row-addr { font-size: 12.5px; line-height: 1.45; color: var(--sage); }
+.place-row-dist { flex: none; font-size: 12.5px; font-weight: 700; color: var(--gold-light); padding-top: 2px; }
+.place-card {
+  border: 1px solid rgba(53, 168, 107, 0.45); border-radius: 16px; padding: 13px 15px; margin: 4px 0 14px;
+  background: rgba(28, 105, 63, 0.12);
+}
+.place-name { font-family: "Fraunces", Georgia, serif; font-size: 18px; font-weight: 700; color: var(--cream); }
+.place-addr { margin-top: 3px; font-size: 13.5px; line-height: 1.5; color: var(--cream-soft); }
+.addr-q { margin: 15px 0 8px; font-size: 13px; font-weight: 700; letter-spacing: 0.025em; color: var(--cream-soft); }
+.contact-opts { display: flex; gap: 9px; }
+.contact-opt {
+  flex: 1; cursor: pointer; font-family: inherit; font-size: 14px; font-weight: 800;
+  padding: 11px 10px; border-radius: 999px; color: var(--cream-soft);
+  background: rgba(248, 241, 222, 0.04); border: 1px solid rgba(248, 241, 222, 0.2);
+}
+.contact-opt.on { background: rgba(53, 168, 107, 0.18); border-color: var(--green); color: var(--green-light); }
+.receiver-card {
+  border: 1px solid rgba(248, 241, 222, 0.16); border-radius: 14px; padding: 12px 14px;
+  background: rgba(4, 15, 12, 0.48); font-size: 14.5px; font-weight: 700; color: var(--cream);
+}
+.label-chips { display: flex; gap: 9px; flex-wrap: wrap; }
+.label-chip {
+  cursor: pointer; font-family: inherit; font-size: 13.5px; font-weight: 800;
+  padding: 9px 18px; border-radius: 999px; color: var(--cream-soft);
+  background: rgba(248, 241, 222, 0.04); border: 1px solid rgba(248, 241, 222, 0.2);
+}
+.label-chip.on { background: linear-gradient(180deg, #f6e2a1, var(--gold)); color: #231a05; border-color: transparent; }
+.photo-box {
+  border: 1.5px dashed rgba(231, 200, 127, 0.45); border-radius: 16px; padding: 14px;
+  text-align: center; margin-bottom: 6px;
+}
+.photo-add { display: inline-block; margin: 0; cursor: pointer; font-size: 14.5px; font-weight: 800; color: var(--green-light); }
+.photo-preview { display: block; width: 100%; max-height: 180px; object-fit: cover; border-radius: 12px; margin-top: 12px; }
+.photo-note { margin: 9px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--sage); }

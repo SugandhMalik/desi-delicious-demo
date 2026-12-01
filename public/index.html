@@ -168,44 +168,111 @@
 <div id="locModal" class="modal hidden">
   <div class="modal-sheet">
     <div class="modal-head">
-      <h2>Your location</h2>
+      <h2 id="locTitle">Select a location</h2>
       <button class="btn-ghost small" id="locCloseBtn" type="button">Close</button>
     </div>
-    <label>Your name
-      <input id="locName" type="text" autocomplete="name" placeholder="Full name">
-    </label>
-    <label>PG or area
-      <input id="locArea" type="text" placeholder="Example: Sunrise PG, Law Gate">
-    </label>
-    <label>Delivery address
-      <textarea id="locAddress" rows="2" placeholder="Room number, building and landmark"></textarea>
-    </label>
-    <div class="loc-row">
-      <button class="btn-ghost" id="locLiveBtn" type="button">Use live location</button>
-      <button class="btn-ghost" id="mapOpenBtn" type="button">Set on map</button>
-      <span class="loc-status" id="locLiveStatus"></span>
+
+    <div id="locViewMain">
+      <label>Your name
+        <input id="locName" type="text" autocomplete="name" placeholder="Full name">
+      </label>
+      <button class="addr-use-current" id="locUseCurrentBtn" type="button">
+        <span class="addr-use-title">Use current location</span>
+        <span class="addr-use-sub" id="locUseCurrentSub">Tap to detect where you are</span>
+      </button>
+      <button class="addr-add-row" id="locAddBtn" type="button"><span class="addr-plus">+</span> Add Address</button>
+      <h3 class="addr-heading">Saved addresses</h3>
+      <div id="savedAddrList"></div>
+      <p class="form-error" id="locError"></p>
     </div>
-    <div id="mapPicker" class="map-picker hidden">
-      <div class="map-stage" id="mapStage">
-        <div class="map-tiles" id="mapTiles"></div>
-        <div class="map-pin" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="38" height="38"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z" fill="#C9A35C" stroke="#0C231A" stroke-width="1.2"/><circle cx="12" cy="9" r="3.2" fill="#0C231A"/></svg>
-        </div>
-        <div class="map-zoom">
-          <button id="mapZoomIn" type="button" aria-label="Zoom in">+</button>
-          <button id="mapZoomOut" type="button" aria-label="Zoom out">−</button>
-        </div>
-        <span class="map-credit">© OpenStreetMap contributors</span>
+
+    <div id="locViewAdd" class="hidden">
+      <button class="btn-ghost small addr-back" id="locBackFromAddBtn" type="button">Back</button>
+      <div class="search-bar addr-search">
+        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z" fill="#A9BFAF"/></svg>
+        <input id="addrSearch" type="search" placeholder="Search for area, street name..." autocomplete="off">
       </div>
-      <p class="map-hint">Move the map so the pin sits on your gate or building, then save the point.</p>
+      <div id="addrSearchResults"></div>
+      <button class="addr-use-current" id="addUseCurrentBtn" type="button">
+        <span class="addr-use-title">Use current location</span>
+        <span class="addr-use-sub" id="addUseCurrentSub">Use the place you are at now</span>
+      </button>
+      <div id="nearbyWrap" class="hidden">
+        <h3 class="addr-heading">Nearby locations</h3>
+        <div id="nearbyList"></div>
+      </div>
+      <div id="recentWrap" class="hidden">
+        <h3 class="addr-heading">Recent locations</h3>
+        <div id="recentList"></div>
+      </div>
+      <button class="addr-add-row" id="addSetOnMapBtn" type="button"><span class="addr-plus">&#8982;</span> Set on map</button>
+      <p class="form-error" id="addError"></p>
+    </div>
+
+    <div id="locViewDetails" class="hidden">
+      <button class="btn-ghost small addr-back" id="locBackFromDetailsBtn" type="button">Back</button>
+      <div id="mapPicker" class="map-picker hidden">
+        <div class="map-stage" id="mapStage">
+          <div class="map-tiles" id="mapTiles"></div>
+          <div class="map-pin" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="38" height="38"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z" fill="#C9A35C" stroke="#0C231A" stroke-width="1.2"/><circle cx="12" cy="9" r="3.2" fill="#0C231A"/></svg>
+          </div>
+          <div class="map-zoom">
+            <button id="mapZoomIn" type="button" aria-label="Zoom in">+</button>
+            <button id="mapZoomOut" type="button" aria-label="Zoom out">−</button>
+          </div>
+          <span class="map-credit">© OpenStreetMap contributors</span>
+        </div>
+        <p class="map-hint">Move pin to your exact delivery location</p>
+        <div class="loc-row">
+          <button class="btn-gold" id="mapSaveBtn" type="button">Save this point</button>
+          <button class="btn-ghost" id="mapCancelBtn" type="button">Cancel</button>
+          <span class="loc-status" id="mapStatus"></span>
+        </div>
+      </div>
       <div class="loc-row">
-        <button class="btn-gold" id="mapSaveBtn" type="button">Save this point</button>
-        <button class="btn-ghost" id="mapCancelBtn" type="button">Cancel</button>
-        <span class="loc-status" id="mapStatus"></span>
+        <button class="btn-ghost" id="detUseCurrentBtn" type="button">Use current location</button>
+        <button class="btn-ghost" id="detMapBtn" type="button">Set on map</button>
+        <span class="loc-status" id="detLocStatus"></span>
       </div>
+      <div class="place-card">
+        <div class="place-name" id="detPlaceName"></div>
+        <div class="place-addr" id="detPlaceAddr"></div>
+      </div>
+      <label>Address details
+        <input id="detDetails" type="text" placeholder="E.g. Floor, Flat no., Tower">
+      </label>
+      <p class="addr-q">Who should we contact for this delivery?</p>
+      <div class="contact-opts">
+        <button type="button" class="contact-opt on" id="contactSelfBtn">Myself</button>
+        <button type="button" class="contact-opt" id="contactOtherBtn">Someone else</button>
+      </div>
+      <p class="addr-q">Receiver details for this address</p>
+      <div id="receiverSelf" class="receiver-card"></div>
+      <div id="receiverOther" class="hidden">
+        <label>Receiver name
+          <input id="recvName" type="text" autocomplete="name" placeholder="Full name">
+        </label>
+        <label>Receiver phone
+          <input id="recvPhone" type="tel" autocomplete="tel" placeholder="10 digit mobile number">
+        </label>
+      </div>
+      <p class="addr-q">Save address as</p>
+      <div class="label-chips" id="labelChips">
+        <button type="button" class="label-chip on" data-label="Home">Home</button>
+        <button type="button" class="label-chip" data-label="Work">Work</button>
+        <button type="button" class="label-chip" data-label="Other">Other</button>
+      </div>
+      <p class="addr-q">Door or building image (optional)</p>
+      <div class="photo-box">
+        <label class="photo-add" for="addrPhotoInput">Add an image</label>
+        <input id="addrPhotoInput" type="file" accept="image/*" class="hidden">
+        <img id="addrPhotoPreview" class="photo-preview hidden" alt="Door or building">
+        <p class="photo-note">This helps our delivery partner find your exact location faster.</p>
+      </div>
+      <p class="form-error" id="detError"></p>
+      <button class="btn-gold wide" id="addrSaveBtn" type="button">Save address</button>
     </div>
-    <p class="form-error" id="locError"></p>
-    <button class="btn-gold" id="locSaveBtn" type="button">Save</button>
   </div>
 </div>
 
