@@ -782,15 +782,16 @@ function recoCard(d) {
   const action = qty === 0
     ? '<button class="btn-add small" data-add="' + d.id + '">ADD</button>'
     : '<div class="stepper small"><button data-dec="' + d.id + '">−</button><span>' + qty + '</span><button data-inc="' + d.id + '">+</button></div>';
-  card.innerHTML = top +
+  card.innerHTML =
+    '<div class="reco-media">' + top + '<div class="reco-action">' + action + '</div></div>' +
     '<div class="reco-name" data-dish="' + d.id + '">' + escapeHtml(d.name) + '</div>' +
     '<div class="reco-meta">' + escapeHtml(d.category) + '</div>' +
-    '<div class="reco-foot"><span class="dish-price">' + rs(d.price) + '</span>' + action + '</div>';
+    '<div class="reco-foot"><span class="dish-price">' + rs(d.price) + '</span></div>';
   return card;
 }
-/* Dish rows follow the PerfectManus Demo presentation: a round
- * photo on the left, name, serving window and price in the
- * middle, and a green ADD or stepper on the right. A dish outside
+/* Dish rows follow the Zomato layout Sam chose: name, serving
+ * window and price on the left, a square photo on the right with
+ * the ADD or stepper overlapping its bottom edge. A dish outside
  * its hours keeps its photo dimmed and shows when it opens. */
 function dishCard(d) {
   const card = document.createElement('article');
@@ -804,14 +805,13 @@ function dishCard(d) {
   else if (qty === 0) action = '<button class="btn-add" data-add="' + d.id + '">ADD</button>';
   else action = '<div class="stepper"><button data-dec="' + d.id + '">−</button><span>' + qty + '</span><button data-inc="' + d.id + '">+</button></div>';
   card.innerHTML =
-    top +
     '<div class="dish-info" data-dish="' + d.id + '">' +
       '<div class="dish-name"><span class="vegdot"><span></span></span>' + escapeHtml(d.name) + '</div>' +
       '<div class="dish-window">' + d.windowLabel + '</div>' +
       '<div class="avail ' + (d.available ? 'open' : 'locked') + '">' + d.availabilityLabel + '</div>' +
       '<div class="dish-price">' + rs(d.price) + '</div>' +
     '</div>' +
-    '<div class="dish-action">' + action + '</div>';
+    '<div class="dish-media">' + top + '<div class="dish-action">' + action + '</div></div>';
   return card;
 }
 /* Dish detail sheet. The pattern comes from a reference reel Sam
