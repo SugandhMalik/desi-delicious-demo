@@ -961,10 +961,39 @@ function trackOrder(req, res, url) {
       paymentStatus: order.paymentStatus || 'paid',
       cancelReason: order.cancelReason || null,
       total: order.total, placedAt: order.placedAt, rider,
-      deliveryPerson: order.deliveryPerson ? { name: order.deliveryPerson.name } : null,
+      deliveryPerson: order.deliveryPerson ? {
+        name: order.deliveryPerson.name,
+        whatsapp: (order.status === 'Ready' || order.status === 'Out for delivery') ? (order.deliveryPerson.whatsapp || '') : ''
+      } : null,
+      tip: order.tip || 0,
       point: validLatLng(order.customer.lat, order.customer.lng) ? { lat: order.customer.lat, lng: order.customer.lng } : null
     }
   });
+}
+
+/* A customer tip for the delivery partner, set from the track
+ * screen once the order is ready or on its way. The amount is
+ * recorded on the order itself, so the kitchen sees it on the
+ * order card and can hand it to the partner. */
+async function setOrderTip(req, res, id) {
+  const body = await readBody(req).catch(() => null);
+  if (!body) return sendJson(res, 400, { error: 'Invalid request' });
+  const order = state.orders.find(o => String(o.id) === String(id));
+  if (!order) return sendJson(res, 404, { error: 'Order not found' });
+  const phone = String(body.phone || '').replace(/\D/g, '');
+  if (!phone || phone !== String(order.customer.phone).replace(/\D/g, '')) {
+    return sendJson(res, 403, { error: 'This order belongs to a different number' });
+  }
+  if (order.status !== 'Ready' && order.status !== 'Out for delivery') {
+    return sendJson(res, 400, { error: 'A tip can be added once your order is ready' });
+  }
+  const amount = Math.round(Number(body.amount));
+  if (!Number.isFinite(amount) || amount < 5 || amount > 500) {
+    return sendJson(res, 400, { error: 'Choose a tip between Rs 5 and Rs 500' });
+  }
+  order.tip = amount;
+  saveState();
+  return sendJson(res, 200, { ok: true, tip: order.tip });
 }
 
 /* ---------------- staff api ---------------- */
@@ -1357,6 +1386,8 @@ const server = http.createServer(async (req, res) => {
     if (payVerify && req.method === 'POST') return verifyOrderPayment(req, res, payVerify[1]);
     const payDemo = /^\/api\/orders\/(\d+)\/pay\/demo$/.exec(p);
     if (payDemo && req.method === 'POST') return demoPayOrder(req, res, payDemo[1]);
+    const tipRoute = /^\/api\/orders\/(\d+)\/tip$/.exec(p);
+    if (tipRoute && req.method === 'POST') return setOrderTip(req, res, tipRoute[1]);
 
     if (p.startsWith('/api/staff/')) {
       const role = requireStaff(req, res);
