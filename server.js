@@ -3,10 +3,12 @@
  * Desi And Delicious 100% Pure Veg
  * A self contained demo of the PerfectManus home delivery ordering
  * system, built for one outlet at Law Gate near LPU. One Node file,
- * no dependencies. State lives in memory while the app runs; when
- * DESI_STATE_FILE is set the whole state is snapshotted to that JSON
- * file on every change and a restart picks up where it left off.
- * With no file set a restart resets to the seed.
+ * no dependencies. State has three homes, in order of preference:
+ * when DATABASE_URL is set the whole state lives in a Neon Postgres
+ * database (one JSON row) so logins, addresses and orders survive
+ * restarts and deploys; when DESI_STATE_FILE is set it is snapshotted
+ * to that JSON file on every change; with neither set a restart
+ * resets to the seed.
  *
  * The headline feature is time based menu availability: every dish
  * carries a start and end time in IST. Outside its window a dish is
@@ -26,6 +28,7 @@ const { URL } = require('url');
 const PORT = process.env.PORT || 3104;
 const PUBLIC = path.join(__dirname, 'public');
 const STATE_FILE = process.env.DESI_STATE_FILE || '';
+const DATABASE_URL = process.env.DATABASE_URL || '';
 
 const ROLES = { '2345': 'kitchen', '1234': 'owner' };
 const ORDER_FLOW = ['Placed', 'Accepted', 'Preparing', 'Ready', 'Out for delivery', 'Delivered'];
@@ -192,9 +195,48 @@ function seedState() {
   return { dishes, ingredients, orders: [], consumption: [], customers: [], nextOrderId: 1001, settings: defaultSettings() };
 }
 
-/* ---------------- state and persistence ---------------- */
+/* ---------------- state and persistence ----------------
+ * DATABASE_URL mode writes through Neon's HTTPS SQL endpoint, one
+ * statement per POST to https://<host>/sql with the connection
+ * string in the Neon-Connection-String header. That keeps the app
+ * free of dependencies while the state lives in Postgres. Saves are
+ * debounced: saveState() only marks the state dirty, a flusher
+ * writes the snapshot a moment later, and a shutdown flush runs on
+ * SIGTERM so a deploy does not lose the last change. */
 let state = seedState();
+let dbLoaded = false;
+let bootMutations = 0;
+let stateDirty = false;
+let flushTimer = null;
+let flushInFlight = false;
+
+/* Snapshots written before a field existed get the defaults. */
+function normalizeState(parsed) {
+  if (!parsed || !Array.isArray(parsed.dishes) || !Array.isArray(parsed.ingredients)) return null;
+  if (!parsed.settings) parsed.settings = defaultSettings();
+  if (!parsed.settings.packing) parsed.settings.packing = defaultSettings().packing;
+  if (parsed.settings.packing.normalDelivery === undefined) parsed.settings.packing.normalDelivery = PACKING.normal.charge;
+  if (parsed.settings.packing.platesDelivery === undefined) parsed.settings.packing.platesDelivery = PACKING.platespack.charge;
+  if (!parsed.settings.deliveryPerson) parsed.settings.deliveryPerson = { name: '', whatsapp: '' };
+  if (!Array.isArray(parsed.settings.deliveryTeam)) {
+    const dp = parsed.settings.deliveryPerson;
+    parsed.settings.deliveryTeam = (dp && dp.whatsapp) ? [{ name: dp.name || '', whatsapp: dp.whatsapp }] : [];
+  }
+  if (!Array.isArray(parsed.customers)) parsed.customers = [];
+  for (const c of parsed.customers) if (!Array.isArray(c.addresses)) c.addresses = [];
+  if (!Array.isArray(parsed.orders)) parsed.orders = [];
+  if (!Array.isArray(parsed.consumption)) parsed.consumption = [];
+  if (typeof parsed.nextOrderId !== 'number') parsed.nextOrderId = 1001;
+  return parsed;
+}
+
 function saveState() {
+  if (DATABASE_URL) {
+    if (!dbLoaded) bootMutations++;
+    stateDirty = true;
+    scheduleFlush();
+    return;
+  }
   if (!STATE_FILE) return;
   try {
     fs.mkdirSync(path.dirname(STATE_FILE), { recursive: true });
@@ -204,26 +246,81 @@ function saveState() {
 function loadState() {
   if (!STATE_FILE) return;
   try {
-    const raw = fs.readFileSync(STATE_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed && Array.isArray(parsed.dishes) && Array.isArray(parsed.ingredients)) {
-      state = parsed;
-      /* Snapshots written before settings existed get the defaults. */
-      if (!state.settings) state.settings = defaultSettings();
-      if (!state.settings.packing) state.settings.packing = defaultSettings().packing;
-      if (state.settings.packing.normalDelivery === undefined) state.settings.packing.normalDelivery = PACKING.normal.charge;
-      if (state.settings.packing.platesDelivery === undefined) state.settings.packing.platesDelivery = PACKING.platespack.charge;
-      if (!state.settings.deliveryPerson) state.settings.deliveryPerson = { name: '', whatsapp: '' };
-      if (!Array.isArray(state.settings.deliveryTeam)) {
-        const dp = state.settings.deliveryPerson;
-        state.settings.deliveryTeam = (dp && dp.whatsapp) ? [{ name: dp.name || '', whatsapp: dp.whatsapp }] : [];
-      }
-      if (!Array.isArray(state.customers)) state.customers = [];
-      for (const c of state.customers) if (!Array.isArray(c.addresses)) c.addresses = [];
-    }
+    const parsed = normalizeState(JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')));
+    if (parsed) state = parsed;
   } catch (e) { /* no snapshot yet, seed stands */ }
 }
 loadState();
+
+function neonSql(query, params) {
+  return new Promise((resolve, reject) => {
+    let host;
+    try { host = new URL(DATABASE_URL).hostname; } catch (e) { return reject(e); }
+    const body = JSON.stringify({ query, params: params || [] });
+    const req = https.request({
+      hostname: host, path: '/sql', method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Neon-Connection-String': DATABASE_URL, 'Content-Length': Buffer.byteLength(body) },
+      timeout: 15000
+    }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        if (res.statusCode < 200 || res.statusCode >= 300) return reject(new Error('database http ' + res.statusCode + ': ' + text.slice(0, 160)));
+        try { resolve(JSON.parse(text)); } catch (e) { reject(e); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('database request timed out')));
+    req.on('error', reject);
+    req.write(body);
+    req.end();
+  });
+}
+function scheduleFlush() {
+  if (flushTimer || flushInFlight) return;
+  flushTimer = setTimeout(() => { flushTimer = null; flushState(); }, 300);
+}
+async function flushState() {
+  if (!DATABASE_URL || !stateDirty || flushInFlight) return;
+  flushInFlight = true;
+  stateDirty = false;
+  const snapshot = JSON.stringify(state);
+  try {
+    await neonSql('INSERT INTO app_state (id, data) VALUES (1, $1::jsonb) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()', [snapshot]);
+  } catch (e) {
+    stateDirty = true;
+    console.error('database save failed, will retry', e.message);
+    setTimeout(() => { if (stateDirty) flushState(); }, 3000);
+  } finally {
+    flushInFlight = false;
+    if (stateDirty) scheduleFlush();
+  }
+}
+async function initDbState() {
+  if (!DATABASE_URL) return;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 6; attempt++) {
+    try {
+      await neonSql('CREATE TABLE IF NOT EXISTS app_state (id int PRIMARY KEY, data jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
+      const found = await neonSql('SELECT data FROM app_state WHERE id = 1');
+      const row = found && found.rows && found.rows[0];
+      const parsed = row ? normalizeState(typeof row.data === 'string' ? JSON.parse(row.data) : row.data) : null;
+      if (parsed && bootMutations === 0) state = parsed;
+      dbLoaded = true;
+      if (!parsed || bootMutations > 0) { stateDirty = true; await flushState(); }
+      console.log('state loaded from the database');
+      return;
+    } catch (e) {
+      lastErr = e;
+      console.error('database load attempt ' + attempt + ' failed', e.message);
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+  console.error('database unreachable at boot, starting on local state; saves keep retrying', lastErr && lastErr.message);
+  dbLoaded = true;
+  stateDirty = true;
+  scheduleFlush();
+}
 
 /* ---------------- rider live location ----------------
  * While an order is Out for delivery, the delivery person's phone
@@ -1297,7 +1394,19 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, () => console.log('Desi And Delicious demo running on port ' + PORT));
+  process.on('SIGTERM', async () => {
+    try { if (DATABASE_URL && stateDirty) await flushState(); } catch (e) { /* shutting down anyway */ }
+    process.exit(0);
+  });
+  (async () => {
+    if (DATABASE_URL) {
+      /* Load the database state before serving when it answers in
+       * good time; if it is slow, serve on the seed and let the load
+       * finish in the background (early mutations win, see init). */
+      await Promise.race([initDbState(), new Promise(r => setTimeout(r, 25000))]);
+    }
+    server.listen(PORT, () => console.log('Desi And Delicious demo running on port ' + PORT));
+  })();
 }
 
 module.exports = { availabilityFor, fmtTime, parseTime, istMinutesNow, istDateKey, seedState, PACKING, ORDER_FLOW, CUSTOMER_STATUS_LABEL, defaultSettings, buildDeliveryMessage, buildWhatsAppLink, haversineMeters, validLatLng, hashCode, razorpayConfigured, verifyRazorpaySignature };
