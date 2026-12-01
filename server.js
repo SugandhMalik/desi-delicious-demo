@@ -1292,6 +1292,18 @@ async function roadRoute(req, res, url) {
     const data = await resp.json();
     const route = data && data.routes && data.routes[0];
     if (!route || !route.geometry || !Array.isArray(route.geometry.coordinates) || route.geometry.coordinates.length < 2) throw new Error('no route');
+    /* The road data for some pockets is missing the small local
+     * links, so the router answers with a long loop for a short
+     * hop (seen live: 4.5 km of road for 460 m straight, rider sent
+     * away from the customer first). When the road way is more
+     * than two and a half times the straight distance, the direct
+     * line is the honest picture, so answer with the fallback and
+     * let the track sheet keep its straight line distance and
+     * time, which are measured point to point. */
+    const straightMeters = haversineMeters(fLat, fLng, tLat, tLng);
+    if (straightMeters > 0 && route.distance > straightMeters * 2.5) {
+      return sendJson(res, 200, { points: [[fLat, fLng], [tLat, tLng]], distanceMeters: straightMeters, durationSeconds: null, fallback: true });
+    }
     let pts = route.geometry.coordinates.map(c => [Math.round(c[1] * 1e6) / 1e6, Math.round(c[0] * 1e6) / 1e6]);
     if (pts.length > 250) {
       const step = Math.ceil(pts.length / 250);
