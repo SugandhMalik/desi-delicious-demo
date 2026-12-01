@@ -493,7 +493,32 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 .rider-sheet .rider-title { font-size: 16.5px; font-weight: 800; color: var(--text); }
 .rider-sheet .rider-stage { font-size: 13px; color: var(--muted); }
 .rider-partner { font-size: 13.5px; font-weight: 700; color: var(--green-light); margin-top: 2px; }
-.rider-eta { font-size: 24px; font-weight: 800; color: var(--text); margin: 10px 0 0; letter-spacing: -0.01em; }
+.rider-eta { display: inline-block; font-size: 19px; font-weight: 800; color: var(--green-deep); background: rgba(122, 182, 72, 0.16); border: 1px solid rgba(105, 168, 59, 0.4); border-radius: 999px; padding: 6px 14px; margin: 12px 0 0; letter-spacing: -0.01em; }
+.btn-call { flex: none; align-self: center; border: 1px solid rgba(105, 168, 59, 0.5); background: var(--surface-2); color: var(--green-deep); font-weight: 800; font-size: 14px; text-decoration: none; border-radius: 999px; padding: 9px 17px; }
+.tip-row { margin-top: 13px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
+.rider-sheet > .tip-row:first-child { margin-top: 0; border-top: none; padding-top: 0; }
+.tip-label { font-size: 14px; font-weight: 700; color: var(--text); margin: 0 0 9px; }
+.tip-chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.tip-chip { border: 1px solid var(--line); background: #ffffff; border-radius: 999px; padding: 8px 15px; font-family: inherit; font-weight: 800; font-size: 14px; cursor: pointer; color: var(--text); }
+.tip-chip.on { background: linear-gradient(120deg, #46611f, #7ab648); color: #ffffff; border-color: transparent; }
+.tip-custom { display: inline-flex; gap: 6px; align-items: center; }
+.tip-custom input { width: 78px; border-radius: 999px; padding: 8px 12px; }
+.tip-note { color: var(--danger); font-size: 13px; margin: 6px 0 0; }
+.tip-note:empty { display: none; }
+/* ---------- floating live order pill ---------- */
+.live-pill { position: fixed; left: 12px; right: 12px; bottom: 16px; z-index: 55; display: flex; align-items: center; gap: 10px; background: #171a13; color: #ffffff; border: none; border-radius: 999px; padding: 11px 16px; box-shadow: 0 14px 30px rgba(23, 26, 19, 0.35); cursor: pointer; font-family: inherit; max-width: 716px; margin: 0 auto; }
+.live-pill.above-cart { bottom: 92px; }
+.live-pill-icon { display: grid; place-items: center; flex: none; }
+.live-pill-text { flex: 1; min-width: 0; text-align: left; font-weight: 700; font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-pill-badge { background: var(--green-bright); color: #14240a; font-weight: 800; font-size: 12.5px; border-radius: 999px; padding: 4px 10px; flex: none; }
+/* ---------- skeleton while the track view loads ---------- */
+.skel { border-radius: 14px; background: linear-gradient(100deg, var(--surface-2) 40%, var(--surface-3) 50%, var(--surface-2) 60%); background-size: 200% 100%; animation: skelShimmer 1.2s linear infinite; margin-bottom: 12px; }
+.skel-banner { height: 92px; }
+.skel-map { height: 250px; }
+.skel-line { height: 18px; }
+.skel-line.short { width: 55%; }
+@keyframes skelShimmer { from { background-position: 180% 0; } to { background-position: -20% 0; } }
+.track-map.gliding .rider-pin { transition: left 1.4s ease, top 1.4s ease; }
 .rider-sheet .rider-dist { margin: 2px 0 0; font-size: 13.5px; color: var(--text-2); }
 .rider-sheet .rider-updated { margin: 6px 0 0; font-size: 12px; color: var(--faint); }
 

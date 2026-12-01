@@ -973,8 +973,9 @@ function itemsTotal() { return cartEntries().reduce((s, e) => s + e.dish.price *
 function updateCartBar() {
   const entries = cartEntries();
   const count = entries.reduce((s, e) => s + e.qty, 0);
-  if (!count) { $('cartBar').classList.add('hidden'); return; }
+  if (!count) { $('cartBar').classList.add('hidden'); const lp0 = $('livePill'); if (lp0) lp0.classList.remove('above-cart'); return; }
   $('cartBar').classList.remove('hidden');
+  const lp1 = $('livePill'); if (lp1) lp1.classList.add('above-cart');
   $('cartCount').textContent = count + (count === 1 ? ' item' : ' items');
   $('cartTotal').textContent = rs(itemsTotal());
 }
@@ -1321,6 +1322,8 @@ function openTrack(orderId) {
   if (!orderId || !customer || !customer.phone) return;
   currentTrack = { id: String(orderId), phone: customer.phone };
   $('trackEmpty').classList.add('hidden');
+  $('trackResult').innerHTML = '<div class="skel skel-banner"></div><div class="skel skel-map"></div><div class="skel skel-line"></div><div class="skel skel-line short"></div>';
+  $('trackResult').classList.remove('hidden');
   $('trackModal').classList.remove('hidden');
   trackOrder();
 }
@@ -1347,32 +1350,59 @@ $('trackOpenBtn').addEventListener('click', () => {
 /* The notification sign on My Orders: how many of this phone's
  * orders are still on their way. It refreshes on open, after a
  * new order, and while the app sits open. */
+/* The floating tracking pill on the home screen: while any of
+ * this phone's orders is still moving, the pill stays docked
+ * above the bottom of the home screen with the live stage and,
+ * once the rider is out, the time left. Tapping it opens the
+ * full track view. It rides on the same refresh as the My
+ * Orders badge, every 30 seconds. */
+let livePillOrderId = null;
+function paintLivePill(info) {
+  const pill = $('livePill');
+  if (!pill) return;
+  if (!info) { pill.classList.add('hidden'); livePillOrderId = null; return; }
+  livePillOrderId = info.id;
+  $('livePillText').textContent = info.text;
+  const badge = $('livePillBadge');
+  badge.textContent = info.badge || '';
+  badge.style.display = info.badge ? '' : 'none';
+  pill.classList.remove('hidden');
+}
 async function refreshOrdersBadge() {
   const badge = $('ordersBadge');
   if (!badge) return;
   const list = myOrders();
-  if (!list.length || !customer || !customer.phone) { badge.classList.add('hidden'); return; }
+  if (!list.length || !customer || !customer.phone) { badge.classList.add('hidden'); paintLivePill(null); return; }
   const phone = String(customer.phone).replace(/\D/g, '');
-  let active = 0;
-  await Promise.all(list.map(async o => {
+  const found = new Array(list.length).fill(null);
+  await Promise.all(list.map(async (o, i) => {
     try {
       const r = await fetch('/api/track?order=' + encodeURIComponent(o.id) + '&phone=' + encodeURIComponent(phone));
       if (!r.ok) return;
       const d = await r.json();
-      if (d.order && d.order.status !== 'Delivered' && d.order.status !== 'Cancelled') active++;
+      if (d.order) found[i] = d.order;
     } catch (e) { /* a failed check simply does not count */ }
   }));
-  if (active > 0) { badge.textContent = String(active); badge.classList.remove('hidden'); }
+  const actives = found.filter(o => o && o.status !== 'Delivered' && o.status !== 'Cancelled');
+  if (actives.length > 0) { badge.textContent = String(actives.length); badge.classList.remove('hidden'); }
   else badge.classList.add('hidden');
+  const first = actives[0] || null;
+  if (!first) { paintLivePill(null); return; }
+  const stageText = { 'Placed': 'Order placed', 'Accepted': 'Kitchen is cooking', 'Preparing': 'Kitchen is cooking', 'Ready': 'Food is ready', 'Out for delivery': 'Order on the way' }[first.status] || first.status;
+  let pillBadge = '';
+  if (first.status === 'Out for delivery' && first.rider && first.rider.distanceMeters !== null && first.rider.distanceMeters !== undefined) {
+    pillBadge = etaLabel(first.rider.distanceMeters).replace(/^About /, '').replace(/ left$/, '');
+  }
+  paintLivePill({ id: first.id, text: 'Desi & Delicious, ' + stageText.charAt(0).toLowerCase() + stageText.slice(1), badge: pillBadge });
 }
 setInterval(() => { refreshOrdersBadge().catch(() => {}); }, 30000);
+$('livePill').addEventListener('click', () => { if (livePillOrderId) openTrack(livePillOrderId); });
 async function trackOrder(silent) {
   if (!currentTrack) return;
   const id = currentTrack.id;
   const phone = String(currentTrack.phone).replace(/\D/g, '');
   if (!silent) {
     $('trackError').textContent = '';
-    $('trackResult').classList.add('hidden');
     if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
   }
   try {
@@ -1389,6 +1419,7 @@ async function trackOrder(silent) {
  * status and the rider's distance stay current without the
  * customer tapping anything. The timer stops once delivered. */
 let trackTimer = null;
+let lastTrackRider = null;
 function manageTrackTimer(status) {
   if (trackTimer) { clearInterval(trackTimer); trackTimer = null; }
   if (status !== 'Delivered' && status !== 'Cancelled') {
@@ -1470,8 +1501,27 @@ function paintTrackMap() {
   }
   tiles.innerHTML = html;
   const riderPin = el.querySelector('.rider-pin');
-  riderPin.style.left = (rx - (cx - W / 2)) + 'px';
-  riderPin.style.top = (ry - (cy - H / 2)) + 'px';
+  const pinX = rx - (cx - W / 2), pinY = ry - (cy - H / 2);
+  const glideFrom = window.__desiGlideFrom;
+  if (glideFrom) {
+    window.__desiGlideFrom = null;
+    const gx = wX(glideFrom.lng, w) - (cx - W / 2), gy = wY(glideFrom.lat, w) - (cy - H / 2);
+    if (Math.abs(gx - pinX) > 2 || Math.abs(gy - pinY) > 2) {
+      riderPin.style.left = gx + 'px';
+      riderPin.style.top = gy + 'px';
+      el.classList.add('gliding');
+      void riderPin.offsetWidth;
+      riderPin.style.left = pinX + 'px';
+      riderPin.style.top = pinY + 'px';
+      setTimeout(() => el.classList.remove('gliding'), 1600);
+    } else {
+      riderPin.style.left = pinX + 'px';
+      riderPin.style.top = pinY + 'px';
+    }
+  } else {
+    riderPin.style.left = pinX + 'px';
+    riderPin.style.top = pinY + 'px';
+  }
   if (hasHome) {
     const homePin = el.querySelector('.home-pin');
     homePin.style.left = (wX(hLng, w) - (cx - W / 2)) + 'px';
@@ -1514,7 +1564,57 @@ function tripProgress(o) {
     '<div class="tp-line on"></div>' +
     '<div class="tp-step' + (done ? ' on' : '') + '"><span class="tp-dot"></span><span class="tp-label">Delivery</span></div></div>';
 }
+function callBtn(o) {
+  const dp = o.deliveryPerson;
+  if (!dp || !dp.whatsapp) return '';
+  return '<a class="btn-call" href="tel:+91' + dp.whatsapp + '">Call</a>';
+}
+/* The tip row from the reference tracking screen: fixed chips
+ * plus a custom amount, saved on the order itself so the
+ * kitchen sees it and can hand it to the delivery partner. */
+function tipRow(o) {
+  if (o.status !== 'Ready' && o.status !== 'Out for delivery') return '';
+  const first = (o.deliveryPerson && o.deliveryPerson.name) ? o.deliveryPerson.name.split(' ')[0] : 'your rider';
+  const chips = [15, 20, 30].map(a =>
+    '<button type="button" class="tip-chip' + (o.tip === a ? ' on' : '') + '" onclick="window.__desiTip(' + a + ')">Rs ' + a + '</button>').join('');
+  const customOn = o.tip && [15, 20, 30].indexOf(o.tip) === -1;
+  return '<div class="tip-row"><p class="tip-label">' +
+    (o.tip ? 'You tipped ' + escapeHtml(first) + ' Rs ' + o.tip + '. Tap a chip to change it.' : 'Thank ' + escapeHtml(first) + ' with a tip') +
+    '</p><div class="tip-chips">' + chips +
+    '<span class="tip-custom"><input id="tipCustom" type="number" min="5" max="500" placeholder="Other" value="' + (customOn ? o.tip : '') + '">' +
+    '<button type="button" class="tip-chip" onclick="window.__desiTipCustom()">Add</button></span></div>' +
+    '<p class="tip-note" id="tipNote"></p></div>';
+}
+window.__desiTip = async function (amount) {
+  if (!currentTrack) return;
+  const note = $('tipNote');
+  try {
+    const res = await fetch('/api/orders/' + encodeURIComponent(currentTrack.id) + '/tip', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone: currentTrack.phone, amount })
+    });
+    const data = await res.json();
+    if (!res.ok) { if (note) note.textContent = data.error || 'Could not save the tip.'; return; }
+    trackOrder(true);
+  } catch (e) {
+    if (note) note.textContent = 'Could not reach the outlet. Please try again.';
+  }
+};
+window.__desiTipCustom = function () {
+  const inp = $('tipCustom');
+  const v = inp ? parseInt(inp.value, 10) : NaN;
+  if (Number.isFinite(v)) window.__desiTip(v);
+  else { const note = $('tipNote'); if (note) note.textContent = 'Type a tip amount first.'; }
+};
+/* While the food waits for pickup nobody is assigned yet, the
+ * kitchen picks the delivery partner at pickup, so the Ready
+ * stage carries just the tip row in its own sheet. The partner
+ * card with the name and the call button arrives with pickup. */
+function partnerReadyCard(o) {
+  return '<div class="rider-sheet flat">' + tipRow(o) + '</div>';
+}
 function riderBlock(o) {
+  if (o.status === 'Ready') return partnerReadyCard(o);
   if (o.status !== 'Out for delivery' || !o.rider) return '';
   const r = o.rider;
   const partnerName = (o.deliveryPerson && o.deliveryPerson.name) ? o.deliveryPerson.name : '';
@@ -1522,8 +1622,8 @@ function riderBlock(o) {
   if (!r.sharing) {
     return '<div class="rider-sheet flat"><div class="rider-sheet-top"><span class="scooty-badge big">' + SCOOTY_SVG + '</span>' +
       '<span class="rider-head"><span class="rider-title">Picked up</span>' + partnerLine +
-      '<span class="rider-stage">Your food is ready and your delivery partner has picked it up.</span></span></div>' +
-      '<p class="rider-updated">Live location starts in a moment. This page refreshes on its own.</p></div>';
+      '<span class="rider-stage">Your food is ready and your delivery partner has picked it up.</span></span>' + callBtn(o) + '</div>' +
+      '<p class="rider-updated">Live location starts in a moment. This page refreshes on its own.</p>' + tipRow(o) + '</div>';
   }
   const stageLine = r.stage === 'reached'
     ? 'Your rider has reached your area. Please be ready at your gate.'
@@ -1543,13 +1643,26 @@ function riderBlock(o) {
   return '<div class="track-wrap">' + map +
     '<div class="rider-sheet">' +
     '<div class="rider-sheet-top"><span class="rider-avatar">' + (partnerName ? escapeHtml(partnerName.charAt(0).toUpperCase()) : 'D') + '</span><span class="rider-head"><span class="rider-title">Order on the way</span>' + partnerLine +
-    '<span class="rider-stage">' + stageLine + '</span></span></div>' +
+    '<span class="rider-stage">' + stageLine + '</span></span>' + callBtn(o) + '</div>' +
     (eta ? '<p class="rider-eta" id="riderEta">' + eta + '</p>' : '') +
     (dist ? '<p class="rider-dist" id="riderDist">' + dist + '</p>' : '<p>Live location is on. Distance needs your saved location point.</p>') +
     '<p class="rider-updated">Location updated ' + agoLabel(r.updatedAt) + '. This page refreshes on its own.</p>' +
+    tipRow(o) +
     '</div></div>';
 }
 function renderTrack(o) {
+  /* If the rider moved since the last paint of this same order,
+   * the map glides the scooter from the old spot to the new one
+   * instead of jumping. paintTrackMap consumes the saved spot. */
+  window.__desiGlideFrom = null;
+  if (lastTrackRider && String(lastTrackRider.orderId) === String(o.id) && o.rider && o.rider.lat !== null && o.rider.lat !== undefined) {
+    if (lastTrackRider.lat !== o.rider.lat || lastTrackRider.lng !== o.rider.lng) {
+      window.__desiGlideFrom = { lat: lastTrackRider.lat, lng: lastTrackRider.lng };
+    }
+  }
+  if (o.rider && o.rider.lat !== null && o.rider.lat !== undefined) {
+    lastTrackRider = { orderId: o.id, lat: o.rider.lat, lng: o.rider.lng };
+  }
   const lines = o.items.map(i =>
     '<div class="line-row"><span>' + escapeHtml(i.name) + ' <small>× ' + i.qty + '</small></span><span>' + rs(i.lineTotal) + '</span></div>').join('');
   $('trackResult').innerHTML =

@@ -258,6 +258,7 @@ function orderCard(o, mode) {
     (o.deliveryPerson && o.deliveryPerson.name ? '<div class="order-meta">Delivery: ' + escapeHtml(o.deliveryPerson.name) + '</div>' : '') +
     '<div class="order-items">' + items + '</div>' +
     '<div class="order-meta">Packing: ' + escapeHtml(o.packingLabel) + ' (' + rs(o.packingCharge) + ')</div>' + payLine +
+    (o.tip ? '<div class="order-meta">Tip for the delivery partner: ' + rs(o.tip) + '</div>' : '') +
     (o.status === 'Cancelled' && o.cancelReason ? '<div class="order-meta">Reason: ' + escapeHtml(o.cancelReason) + '</div>' : '') +
     '<div class="order-total"><span>Total ' + rs(o.total) + '</span>' + actions + '</div>' +
     (mode === 'live' ? riderPanel(o) : '') +
