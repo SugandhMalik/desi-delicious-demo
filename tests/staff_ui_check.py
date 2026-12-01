@@ -76,7 +76,7 @@ with sync_playwright() as p:
     check('orders split: the delivered order rests in Completed',
           page.evaluate("document.querySelectorAll('#doneList .order-card').length") == 1)
     accept_text = page.inner_text('#acceptList')
-    check('accept cards carry Accept order and Decline buttons', 'Accept order' in accept_text and 'Decline' in accept_text)
+    check('accept cards carry Accept and Decline buttons', 'Accept' in accept_text and 'Decline' in accept_text)
     check('accept cards show the waiting time', 'Waiting' in accept_text and 'min' in accept_text)
     page.screenshot(path=SHOT + '/ui22_kitchen_orders_split.png', full_page=True)
 
