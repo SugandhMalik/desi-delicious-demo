@@ -204,6 +204,7 @@ function loadState() {
       if (state.settings.packing.platesDelivery === undefined) state.settings.packing.platesDelivery = PACKING.platespack.charge;
       if (!state.settings.deliveryPerson) state.settings.deliveryPerson = { name: '', whatsapp: '' };
       if (!Array.isArray(state.customers)) state.customers = [];
+      for (const c of state.customers) if (!Array.isArray(c.addresses)) c.addresses = [];
     }
   } catch (e) { /* no snapshot yet, seed stands */ }
 }
@@ -317,13 +318,21 @@ async function verifyOtp(req, res) {
   saveState();
   return sendJson(res, 200, {
     token: customer.token,
-    customer: { name: customer.name, phone: customer.phone, area: customer.area || '', address: customer.address || '' }
+    customer: customerPayload(customer)
   });
+}
+function customerPayload(customer) {
+  if (!Array.isArray(customer.addresses)) customer.addresses = [];
+  return {
+    name: customer.name, phone: customer.phone,
+    area: customer.area || '', address: customer.address || '',
+    addresses: customer.addresses
+  };
 }
 function authMe(req, res) {
   const customer = customerByToken(req);
   if (!customer) return sendJson(res, 401, { error: 'Please login first' });
-  return sendJson(res, 200, { customer: { name: customer.name, phone: customer.phone, area: customer.area || '', address: customer.address || '' } });
+  return sendJson(res, 200, { customer: customerPayload(customer) });
 }
 async function authSaveProfile(req, res) {
   const customer = customerByToken(req);
@@ -338,7 +347,168 @@ async function authSaveProfile(req, res) {
   if (body.area !== undefined) customer.area = String(body.area || '').trim().slice(0, 80);
   if (body.address !== undefined) customer.address = String(body.address || '').trim().slice(0, 200);
   saveState();
-  return sendJson(res, 200, { customer: { name: customer.name, phone: customer.phone, area: customer.area || '', address: customer.address || '' } });
+  return sendJson(res, 200, { customer: customerPayload(customer) });
+}
+
+/* ---------------- saved addresses ----------------
+ * The Zomato style address book: each logged in customer keeps
+ * up to ten saved addresses, each with a Home, Work or Other
+ * label, the place it points at, an optional someone else as the
+ * receiver, and an optional door or building photo (a data URL
+ * the client downscales before sending). Selecting one makes it
+ * the delivery location on the saved profile. */
+let addressSeq = 0;
+function newAddressId() { return 'a' + Date.now().toString(36) + (addressSeq++).toString(36); }
+function listAddresses(req, res) {
+  const customer = customerByToken(req);
+  if (!customer) return sendJson(res, 401, { error: 'Please login first' });
+  if (!Array.isArray(customer.addresses)) customer.addresses = [];
+  return sendJson(res, 200, { addresses: customer.addresses });
+}
+async function addAddress(req, res) {
+  const customer = customerByToken(req);
+  if (!customer) return sendJson(res, 401, { error: 'Please login first' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  if (!Array.isArray(customer.addresses)) customer.addresses = [];
+  if (customer.addresses.length >= 10) return sendJson(res, 400, { error: 'You can save up to 10 addresses. Please remove one first.' });
+  const label = ['Home', 'Work', 'Other'].includes(body.label) ? body.label : 'Other';
+  const area = String(body.area || '').trim().slice(0, 80);
+  if (!area) return sendJson(res, 400, { error: 'Please add the area or place name' });
+  const address = String(body.address || '').trim().slice(0, 200);
+  let lat = null, lng = null;
+  if (body.lat !== undefined && body.lat !== null && body.lng !== undefined && body.lng !== null) {
+    lat = Number(body.lat); lng = Number(body.lng);
+    if (!validLatLng(lat, lng)) return sendJson(res, 400, { error: 'Location looks wrong' });
+  }
+  const contact = body.contact === 'other' ? 'other' : 'self';
+  let receiverName = '', receiverPhone = '';
+  if (contact === 'other') {
+    receiverName = String(body.receiverName || '').trim().slice(0, 60);
+    receiverPhone = String(body.receiverPhone || '').replace(/\D/g, '').slice(-10);
+    if (!receiverName) return sendJson(res, 400, { error: 'Please add the receiver name' });
+    if (receiverPhone.length !== 10) return sendJson(res, 400, { error: 'Receiver phone must be 10 digits' });
+  }
+  let photo = '';
+  if (body.photo !== undefined && body.photo !== null && body.photo !== '') {
+    if (typeof body.photo !== 'string' || body.photo.length > 500000) {
+      return sendJson(res, 400, { error: 'That photo is too large. Please pick a smaller one.' });
+    }
+    photo = body.photo;
+  }
+  const record = {
+    id: newAddressId(), label, area, address, lat, lng,
+    contact, receiverName, receiverPhone, photo,
+    createdAt: new Date().toISOString()
+  };
+  customer.addresses.push(record);
+  saveState();
+  return sendJson(res, 201, { address: record });
+}
+function deleteAddress(req, res, id) {
+  const customer = customerByToken(req);
+  if (!customer) return sendJson(res, 401, { error: 'Please login first' });
+  if (!Array.isArray(customer.addresses)) customer.addresses = [];
+  const idx = customer.addresses.findIndex(a => a.id === id);
+  if (idx === -1) return sendJson(res, 404, { error: 'Address not found' });
+  customer.addresses.splice(idx, 1);
+  saveState();
+  return sendJson(res, 200, { ok: true });
+}
+function selectAddress(req, res, id) {
+  const customer = customerByToken(req);
+  if (!customer) return sendJson(res, 401, { error: 'Please login first' });
+  if (!Array.isArray(customer.addresses)) customer.addresses = [];
+  const found = customer.addresses.find(a => a.id === id);
+  if (!found) return sendJson(res, 404, { error: 'Address not found' });
+  customer.area = found.area;
+  customer.address = found.address;
+  saveState();
+  return sendJson(res, 200, { customer: customerPayload(customer) });
+}
+
+/* ---------------- place search proxies ----------------
+ * Search, reverse geocoding and nearby places all go through
+ * this server, the same pattern as the map tiles and the road
+ * route, so the phone never depends on reaching an outside
+ * service itself. Every call fails soft: a timeout or an error
+ * answers with empty results, never a hung request. */
+const GEO_UA = { 'User-Agent': 'PerfectManus Desi Demo (hello@perfectmanus.com)', 'Accept': 'application/json' };
+async function fetchJson(url, options) {
+  const resp = await fetch(url, { ...(options || {}), signal: AbortSignal.timeout(6000) });
+  if (!resp.ok) throw new Error('upstream ' + resp.status);
+  return resp.json();
+}
+async function placesSearch(req, res, url) {
+  const q = String(url.searchParams.get('q') || '').trim();
+  if (!q) return sendJson(res, 200, { results: [] });
+  try {
+    const data = await fetchJson('https://nominatim.openstreetmap.org/search?format=json&limit=6&countrycodes=in&q=' + encodeURIComponent(q), { headers: GEO_UA });
+    const results = (Array.isArray(data) ? data : []).map(r => ({
+      name: String(r.display_name || '').split(',')[0].trim(),
+      display: String(r.display_name || ''),
+      lat: parseFloat(r.lat), lng: parseFloat(r.lon)
+    })).filter(r => r.display && Number.isFinite(r.lat) && Number.isFinite(r.lng));
+    return sendJson(res, 200, { results });
+  } catch (e) {
+    return sendJson(res, 200, { results: [] });
+  }
+}
+async function placesReverse(req, res, url) {
+  const lat = parseFloat(url.searchParams.get('lat'));
+  const lng = parseFloat(url.searchParams.get('lng'));
+  if (!validLatLng(lat, lng)) return sendJson(res, 200, { name: '', display: '' });
+  try {
+    const data = await fetchJson('https://nominatim.openstreetmap.org/reverse?format=json&lat=' + lat + '&lon=' + lng, { headers: GEO_UA });
+    const display = String((data && data.display_name) || '');
+    const name = String((data && data.name) || '').trim() || display.split(',')[0].trim();
+    return sendJson(res, 200, { name, display });
+  } catch (e) {
+    return sendJson(res, 200, { name: '', display: '' });
+  }
+}
+async function placesNearby(req, res, url) {
+  const lat = parseFloat(url.searchParams.get('lat'));
+  const lng = parseFloat(url.searchParams.get('lng'));
+  if (!validLatLng(lat, lng)) return sendJson(res, 200, { results: [] });
+  const around = '(around:1500,' + lat + ',' + lng + ')';
+  const query = '[out:json][timeout:5];(' +
+    'node["amenity"]["name"]' + around + ';' +
+    'node["shop"]["name"]' + around + ';' +
+    'node["tourism"]["name"]' + around + ';' +
+    'node["leisure"]["name"]' + around + ';' +
+    'node["railway"]["name"]' + around + ';' +
+    'node["building"]["name"]' + around + ';' +
+    ');out body 40;';
+  try {
+    const data = await fetchJson('https://overpass-api.de/api/interpreter', {
+      method: 'POST',
+      headers: { ...GEO_UA, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'data=' + encodeURIComponent(query)
+    });
+    const seen = new Set();
+    const results = [];
+    for (const el of (data && Array.isArray(data.elements) ? data.elements : [])) {
+      const tags = el.tags || {};
+      const name = String(tags.name || '').trim();
+      if (!name || !validLatLng(el.lat, el.lon)) continue;
+      const key = name + '|' + Math.round(el.lat * 1000) + '|' + Math.round(el.lon * 1000);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const bits = [name];
+      if (tags['addr:street']) bits.push(String(tags['addr:street']));
+      if (tags['addr:suburb']) bits.push(String(tags['addr:suburb']));
+      else if (tags['addr:city']) bits.push(String(tags['addr:city']));
+      results.push({
+        name, display: bits.join(', '), lat: el.lat, lng: el.lon,
+        distanceM: haversineMeters(lat, lng, el.lat, el.lon)
+      });
+    }
+    results.sort((a, b) => a.distanceM - b.distanceM);
+    return sendJson(res, 200, { results: results.slice(0, 5) });
+  } catch (e) {
+    return sendJson(res, 200, { results: [] });
+  }
 }
 
 function dishById(id) { return state.dishes.find(d => d.id === id) || null; }
@@ -917,6 +1087,15 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/auth/verify-otp' && req.method === 'POST') return verifyOtp(req, res);
     if (p === '/api/auth/me' && req.method === 'GET') return authMe(req, res);
     if (p === '/api/auth/profile' && req.method === 'PUT') return authSaveProfile(req, res);
+    if (p === '/api/auth/addresses' && req.method === 'GET') return listAddresses(req, res);
+    if (p === '/api/auth/addresses' && req.method === 'POST') return addAddress(req, res);
+    const addrSelect = /^\/api\/auth\/addresses\/([\w-]+)\/select$/.exec(p);
+    if (addrSelect && req.method === 'POST') return selectAddress(req, res, addrSelect[1]);
+    const addrDelete = /^\/api\/auth\/addresses\/([\w-]+)$/.exec(p);
+    if (addrDelete && req.method === 'DELETE') return deleteAddress(req, res, addrDelete[1]);
+    if (p === '/api/places/search' && req.method === 'GET') return placesSearch(req, res, url);
+    if (p === '/api/places/reverse' && req.method === 'GET') return placesReverse(req, res, url);
+    if (p === '/api/places/nearby' && req.method === 'GET') return placesNearby(req, res, url);
     if (p === '/api/track' && req.method === 'GET') return trackOrder(req, res, url);
     if (p === '/api/route' && req.method === 'GET') return roadRoute(req, res, url);
     if (p === '/api/pay/config' && req.method === 'GET') {
