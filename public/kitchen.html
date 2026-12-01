@@ -6,16 +6,20 @@
 <title>Desi And Delicious, Staff</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600;1,9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/staff.css">
 </head>
 <body>
 <header class="staff-head">
-  <div>
-    <h1>Desi And Delicious</h1>
-    <p>Delivery operations &#8226; Law Gate</p>
+  <div class="brand">
+    <img src="/assets/emblem.png" alt="Desi And Delicious emblem">
+    <div class="brand-text">
+      <h1>DESI &amp; DELICIOUS</h1>
+      <p class="brand-sub">Kitchen</p>
+    </div>
   </div>
   <span id="roleBadge" class="role-badge hidden"></span>
+  <nav class="tabs" id="tabsNav"></nav>
 </header>
 
 <main class="staff-wrap">
@@ -30,8 +34,6 @@
   </section>
 
   <div id="staffMain" class="hidden">
-    <nav class="tabs" id="tabsNav"></nav>
-
     <section id="tab-dashboard" class="hidden">
       <div class="section-head">
         <h2>Today at a glance</h2>
@@ -65,6 +67,10 @@
       <div class="dash-card">
         <div class="dash-head"><h3>Recent orders</h3></div>
         <div id="recentOrders"></div>
+      </div>
+      <div class="dash-card">
+        <div class="dash-head"><h3>Guest reviews</h3></div>
+        <p class="empty-note">No guest reviews yet.</p>
       </div>
       <h2 class="sub-title">Orders by status</h2>
       <div id="statusCounts"></div>

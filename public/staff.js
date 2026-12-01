@@ -219,7 +219,7 @@ async function loadOrders() {
 function orderCard(o, mode) {
   mode = mode || 'live';
   const el = document.createElement('div');
-  el.className = 'order-card';
+  el.className = 'order-card' + (mode === 'live' ? ' live' : '');
   const idx = FLOW.indexOf(o.status);
   const next = (mode === 'live' && o.paymentStatus !== 'pending') ? FLOW[idx + 1] : null;
   const payLine = o.paymentStatus === 'pending'
@@ -237,7 +237,7 @@ function orderCard(o, mode) {
   }
   let actions = '<span></span>';
   if (mode === 'accept' && o.paymentStatus !== 'pending') {
-    actions = '<span class="accept-actions"><button class="btn-gold" type="button" data-advance="' + o.id + '" data-next="Accepted">Accept order</button>' +
+    actions = '<span class="accept-actions"><button class="btn-accept" type="button" data-advance="' + o.id + '" data-next="Accepted">Accept</button>' +
       '<button class="btn-decline" type="button" data-decline="' + o.id + '">Decline</button></span>';
   } else if (next) {
     actions = '<button class="btn-gold" data-advance="' + o.id + '" data-next="' + next + '">' + (NEXT_LABEL[next] || ('Advance to ' + next)) + '</button>';
