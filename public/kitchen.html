@@ -104,14 +104,16 @@
         <label>Plates packing, Rs per plate
           <input id="sPackPlates" type="number" min="0" max="1000">
         </label>
-        <h3>Delivery person</h3>
-        <p class="dim">Delivery order details are sent to this WhatsApp number from the Orders screen.</p>
-        <label>Delivery person name
-          <input id="sRiderName" type="text" maxlength="60">
+        <h3>Delivery persons</h3>
+        <p class="dim">Delivery order details are sent on WhatsApp to the person who picks up the order. At pickup the kitchen chooses who is taking it, and the customer sees that name on their tracking screen.</p>
+        <div id="sTeamList"></div>
+        <label>New delivery person name
+          <input id="sTeamName" type="text" maxlength="60">
         </label>
-        <label>Delivery person WhatsApp number
-          <input id="sRiderPhone" type="tel" inputmode="numeric" maxlength="10" placeholder="10 digit mobile number">
+        <label>New delivery person WhatsApp number
+          <input id="sTeamPhone" type="tel" inputmode="numeric" maxlength="10" placeholder="10 digit mobile number">
         </label>
+        <button class="btn-ghost" id="sTeamAdd" type="button">Add delivery person</button>
         <p class="error" id="settingsError"></p>
         <p class="saved-line hidden" id="settingsSaved">Settings saved.</p>
         <button class="btn-gold" id="saveSettingsBtn" type="button">Save settings</button>

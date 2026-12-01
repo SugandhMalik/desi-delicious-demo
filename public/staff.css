@@ -150,3 +150,8 @@ input:focus { outline: none; border-color: rgba(231,200,127,0.82); box-shadow: 0
 .rider-seen { color: var(--sage); }
 
 .pack-tag { background: #c9a24b; color: #231a05; font-size: 10.5px; font-weight: 800; padding: 1px 7px; border-radius: 999px; margin-left: 6px; vertical-align: 1px; white-space: nowrap; }
+
+.team-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; margin: 0 0 8px; background: rgba(255, 255, 255, 0.03); }
+.team-who { font-size: 14px; color: var(--cream-soft); }
+.pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.pick-label { font-size: 13.5px; font-weight: 700; color: var(--gold-pale); width: 100%; }

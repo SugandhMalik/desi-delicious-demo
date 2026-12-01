@@ -1405,9 +1405,11 @@ function tripProgress(o) {
 function riderBlock(o) {
   if (o.status !== 'Out for delivery' || !o.rider) return '';
   const r = o.rider;
+  const partnerName = (o.deliveryPerson && o.deliveryPerson.name) ? o.deliveryPerson.name : '';
+  const partnerLine = partnerName ? '<span class="rider-partner">Delivery partner: ' + escapeHtml(partnerName) + '</span>' : '';
   if (!r.sharing) {
     return '<div class="rider-sheet flat"><div class="rider-sheet-top"><span class="scooty-badge big">' + SCOOTY_SVG + '</span>' +
-      '<span class="rider-head"><span class="rider-title">Picked up</span>' +
+      '<span class="rider-head"><span class="rider-title">Picked up</span>' + partnerLine +
       '<span class="rider-stage">Your food is ready and your delivery partner has picked it up.</span></span></div>' +
       '<p class="rider-updated">Live location starts in a moment. This page refreshes on its own.</p></div>';
   }
@@ -1422,13 +1424,13 @@ function riderBlock(o) {
       (hasHome ? ' data-hlat="' + o.point.lat + '" data-hlng="' + o.point.lng + '"' : '') +
       '><div class="track-tiles"></div>' +
       '<svg class="track-route"><polyline points="" stroke-dasharray="8 6" opacity="0.95"/></svg>' +
-      '<div class="track-pin rider-pin"><img class="rider-bike-img" src="/assets/rider-bike.png" alt="Delivery partner"><span class="pin-label">Delivery partner</span></div>' +
+      '<div class="track-pin rider-pin"><img class="rider-bike-img" src="/assets/rider-bike.png" alt="Delivery partner"><span class="pin-label">' + (partnerName ? escapeHtml(partnerName) : 'Delivery partner') + '</span></div>' +
       (hasHome ? '<div class="track-pin home-pin"><span class="pin-dot gold"></span><span class="pin-label">You</span></div>' : '') +
       '</div>'
     : '';
   return '<div class="track-wrap">' + map +
     '<div class="rider-sheet">' +
-    '<div class="rider-sheet-top"><span class="rider-avatar">D</span><span class="rider-head"><span class="rider-title">Order on the way</span>' +
+    '<div class="rider-sheet-top"><span class="rider-avatar">' + (partnerName ? escapeHtml(partnerName.charAt(0).toUpperCase()) : 'D') + '</span><span class="rider-head"><span class="rider-title">Order on the way</span>' + partnerLine +
     '<span class="rider-stage">' + stageLine + '</span></span></div>' +
     (eta ? '<p class="rider-eta" id="riderEta">' + eta + '</p>' : '') +
     (dist ? '<p class="rider-dist" id="riderDist">' + dist + '</p>' : '<p>Live location is on. Distance needs your saved location point.</p>') +

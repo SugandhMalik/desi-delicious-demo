@@ -151,8 +151,10 @@ function riderPanel(o) {
 }
 
 /* ---------- orders ---------- */
+let deliveryTeamNow = [];
 async function loadOrders() {
   const data = await api('/api/staff/orders');
+  deliveryTeamNow = Array.isArray(data.deliveryTeam) ? data.deliveryTeam : [];
   $('waNote').classList.toggle('hidden', !!(data.delivery && data.delivery.whatsapp));
   /* If the order being shared has left Out for delivery, sharing ends. */
   if (sharingNow()) {
@@ -183,6 +185,7 @@ function orderCard(o) {
     '<div class="order-meta">Placed at ' + placedLabel(o.placedAt) + '</div>' +
     '<div class="order-customer"><strong>' + escapeHtml(o.customer.name) + '</strong> &#8226; ' + escapeHtml(o.customer.phone) +
     '<br>' + escapeHtml(o.customer.area) + '<br>' + escapeHtml(o.customer.address) + '</div>' +
+    (o.deliveryPerson && o.deliveryPerson.name ? '<div class="order-meta">Delivery: ' + escapeHtml(o.deliveryPerson.name) + '</div>' : '') +
     '<div class="order-items">' + items + '</div>' +
     '<div class="order-meta">Packing: ' + escapeHtml(o.packingLabel) + ' (' + rs(o.packingCharge) + ')</div>' + payLine +
     '<div class="order-total"><span>Total ' + rs(o.total) + '</span>' +
@@ -192,17 +195,52 @@ function orderCard(o) {
     (waBtn ? '<div class="order-actions">' + waBtn + '</div>' : '');
   return el;
 }
+async function doAdvance(id, next, personName) {
+  const body = { status: next };
+  if (personName) body.deliveryPerson = personName;
+  await api('/api/staff/orders/' + id, { method: 'PATCH', body: JSON.stringify(body) });
+  loadOrders();
+  if (role === 'owner') loadDashboard().catch(() => {});
+}
 document.addEventListener('click', async e => {
   const start = e.target.closest('[data-share-start]');
   if (start) { startSharing(Number(start.dataset.shareStart)); return; }
   const stop = e.target.closest('[data-share-stop]');
   if (stop) { stopSharing(); loadOrders().catch(() => {}); return; }
+  const rm = e.target.closest('[data-team-remove]');
+  if (rm) { teamDraft.splice(Number(rm.dataset.teamRemove), 1); renderTeamDraft(); return; }
+  const pick = e.target.closest('[data-pickup]');
+  if (pick) {
+    try { await doAdvance(pick.dataset.pickup, 'Out for delivery', pick.dataset.person); }
+    catch (err) { alert(err.message); }
+    return;
+  }
+  const pickCancel = e.target.closest('[data-pickup-cancel]');
+  if (pickCancel) { const row = pickCancel.closest('.pick-row'); if (row) row.remove(); return; }
   const adv = e.target.closest('[data-advance]');
   if (adv) {
+    const id = adv.dataset.advance, next = adv.dataset.next;
     try {
-      await api('/api/staff/orders/' + adv.dataset.advance, { method: 'PATCH', body: JSON.stringify({ status: adv.dataset.next }) });
-      loadOrders();
-      if (role === 'owner') loadDashboard().catch(() => {});
+      if (next === 'Out for delivery' && deliveryTeamNow.length > 1) {
+        /* Ask who is carrying this order before it moves. */
+        const card = adv.closest('.order-card');
+        const old = card && card.querySelector('.pick-row');
+        if (old) old.remove();
+        if (card) {
+          const row = document.createElement('div');
+          row.className = 'pick-row';
+          row.innerHTML = '<span class="pick-label">Who is picking up?</span>' +
+            deliveryTeamNow.map(p => '<button class="btn-gold" type="button" data-pickup="' + id + '" data-person="' + escapeHtml(p.name) + '">' + escapeHtml(p.name) + '</button>').join('') +
+            '<button class="btn-ghost" type="button" data-pickup-cancel="1">Cancel</button>';
+          card.appendChild(row);
+        }
+        return;
+      }
+      if (next === 'Out for delivery' && deliveryTeamNow.length === 1) {
+        await doAdvance(id, next, deliveryTeamNow[0].name);
+        return;
+      }
+      await doAdvance(id, next, null);
     } catch (err) { alert(err.message); }
   }
 });
@@ -307,10 +345,39 @@ async function loadSettings() {
   $('sPhone2').value = (s.deliveryPhones || [])[1] || '';
   $('sPackPoly').value = s.packing.polythene;
   $('sPackPlates').value = s.packing.platesPerPlate;
-  $('sRiderName').value = (s.deliveryPerson && s.deliveryPerson.name) || '';
-  $('sRiderPhone').value = (s.deliveryPerson && s.deliveryPerson.whatsapp) || '';
+  teamDraft = Array.isArray(s.deliveryTeam) && s.deliveryTeam.length
+    ? s.deliveryTeam.map(p => ({ name: p.name || '', whatsapp: p.whatsapp || '' }))
+    : (s.deliveryPerson && s.deliveryPerson.whatsapp)
+      ? [{ name: s.deliveryPerson.name || '', whatsapp: s.deliveryPerson.whatsapp }]
+      : [];
+  renderTeamDraft();
+}
+/* The delivery team editor: rows live in teamDraft until Save. */
+let teamDraft = [];
+function renderTeamDraft() {
+  const host = $('sTeamList');
+  if (!host) return;
+  if (!teamDraft.length) {
+    host.innerHTML = '<p class="dim">No delivery person added yet.</p>';
+    return;
+  }
+  host.innerHTML = teamDraft.map((p, i) =>
+    '<div class="team-row"><span class="team-who"><strong>' + escapeHtml(p.name) + '</strong> &#8226; ' + escapeHtml(p.whatsapp) + '</span>' +
+    '<button class="btn-ghost" type="button" data-team-remove="' + i + '">Remove</button></div>').join('');
 }
 $('refreshSettingsBtn').addEventListener('click', () => loadSettings().catch(err => alert(err.message)));
+$('sTeamAdd').addEventListener('click', () => {
+  const name = $('sTeamName').value.trim();
+  const num = $('sTeamPhone').value.replace(/\D/g, '');
+  $('settingsError').textContent = '';
+  if (!name) { $('settingsError').textContent = 'Give the delivery person a name first.'; return; }
+  if (num.length !== 10) { $('settingsError').textContent = 'WhatsApp number must be 10 digits.'; return; }
+  if (teamDraft.some(p => p.whatsapp === num)) { $('settingsError').textContent = 'That number is already in the list.'; return; }
+  teamDraft.push({ name, whatsapp: num });
+  $('sTeamName').value = '';
+  $('sTeamPhone').value = '';
+  renderTeamDraft();
+});
 $('saveSettingsBtn').addEventListener('click', async () => {
   $('settingsError').textContent = '';
   $('settingsSaved').classList.add('hidden');
@@ -322,7 +389,7 @@ $('saveSettingsBtn').addEventListener('click', async () => {
     locationLine: $('sLocationLine').value.trim(),
     deliveryPhones: phones,
     packing: { polythene: parseInt($('sPackPoly').value, 10), platesPerPlate: parseInt($('sPackPlates').value, 10) },
-    deliveryPerson: { name: $('sRiderName').value.trim(), whatsapp: $('sRiderPhone').value.replace(/\D/g, '') }
+    deliveryTeam: teamDraft
   };
   try {
     await api('/api/staff/settings', { method: 'PUT', body: JSON.stringify(payload) });
