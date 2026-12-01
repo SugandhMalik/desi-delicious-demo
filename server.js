@@ -38,7 +38,8 @@ const CUSTOMER_STATUS_LABEL = {
   'Preparing': 'Cooking',
   'Ready': 'Ready',
   'Out for delivery': 'Picked up',
-  'Delivered': 'Delivered'
+  'Delivered': 'Delivered',
+  'Cancelled': 'Cancelled'
 };
 const PACKING = {
   normal: { label: 'Normal packing and delivery', charge: 10 },
@@ -861,6 +862,7 @@ function trackOrder(req, res, url) {
       id: order.id, status: order.status, statusLabel: CUSTOMER_STATUS_LABEL[order.status] || order.status, items: order.items,
       packingLabel: order.packingLabel, packingCharge: order.packingCharge,
       paymentStatus: order.paymentStatus || 'paid',
+      cancelReason: order.cancelReason || null,
       total: order.total, placedAt: order.placedAt, rider,
       deliveryPerson: order.deliveryPerson ? { name: order.deliveryPerson.name } : null,
       point: validLatLng(order.customer.lat, order.customer.lng) ? { lat: order.customer.lat, lng: order.customer.lng } : null
@@ -880,12 +882,82 @@ function staffDashboard(res) {
   const todays = state.orders.filter(o => o.placedDate === today);
   const byStatus = {};
   for (const s of ORDER_FLOW) byStatus[s] = 0;
+  byStatus['Cancelled'] = 0;
   for (const o of todays) byStatus[o.status] = (byStatus[o.status] || 0) + 1;
-  const salesToday = todays.filter(o => o.paymentStatus !== 'pending').reduce((sum, o) => sum + o.total, 0);
+  /* A sale is money actually taken: an order whose payment is not
+   * still pending and which the kitchen did not decline. Pending
+   * online payments and cancelled orders never count as sales. */
+  const isSale = o => o.paymentStatus !== 'pending' && o.status !== 'Cancelled';
+  const salesToday = todays.filter(isSale).reduce((sum, o) => sum + o.total, 0);
+  const soldToday = todays.filter(isSale).length;
+  const averageBill = soldToday ? Math.round(salesToday / soldToday) : 0;
+  const liveOrders = state.orders.filter(o => ['Accepted', 'Preparing', 'Ready', 'Out for delivery'].includes(o.status)).length;
   const lowStock = state.ingredients
     .filter(i => i.stock < i.lowAt)
     .map(i => ({ id: i.id, name: i.name, stock: i.stock, unit: i.unit, lowAt: i.lowAt }));
-  return sendJson(res, 200, { dateIST: today, ordersToday: todays.length, salesToday, byStatus, lowStock });
+
+  /* Period report: sales buckets the dashboard chart draws. Day is
+   * by hour, week the last 7 days, month the last 30 days and year
+   * the last 12 months, all on IST calendar dates. */
+  const salesOrders = state.orders.filter(isSale);
+  const shiftKey = (key, days) => {
+    const [y, m, d] = key.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    dt.setUTCDate(dt.getUTCDate() + days);
+    return dt.toISOString().slice(0, 10);
+  };
+  const sumOn = key => salesOrders.filter(o => o.placedDate === key).reduce((s, o) => s + o.total, 0);
+  const countOn = key => salesOrders.filter(o => o.placedDate === key).length;
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const hourLabel = h => { const s = h >= 12 ? 'PM' : 'AM'; let hh = h % 12; if (hh === 0) hh = 12; return hh + ' ' + s; };
+  const dayBuckets = [];
+  for (let h = 0; h < 24; h++) {
+    const inHour = salesOrders.filter(o => o.placedDate === today && Math.floor(istParts(new Date(o.placedAt)).minutes / 60) === h);
+    dayBuckets.push({ label: hourLabel(h), sales: inHour.reduce((s, o) => s + o.total, 0), orders: inHour.length });
+  }
+  const weekBuckets = [];
+  for (let back = 6; back >= 0; back--) {
+    const key = shiftKey(today, -back);
+    const [y, m, d] = key.split('-').map(Number);
+    weekBuckets.push({ label: dayNames[new Date(Date.UTC(y, m - 1, d)).getUTCDay()], sales: sumOn(key), orders: countOn(key) });
+  }
+  const monthBuckets = [];
+  for (let back = 29; back >= 0; back--) {
+    const key = shiftKey(today, -back);
+    monthBuckets.push({ label: key.slice(8), sales: sumOn(key), orders: countOn(key) });
+  }
+  const yearBuckets = [];
+  const [ty, tm] = today.split('-').map(Number);
+  for (let back = 11; back >= 0; back--) {
+    let y = ty, m = tm - back;
+    while (m <= 0) { m += 12; y -= 1; }
+    const prefix = y + '-' + String(m).padStart(2, '0');
+    const inMonth = salesOrders.filter(o => String(o.placedDate).startsWith(prefix));
+    yearBuckets.push({ label: monthNames[m - 1], sales: inMonth.reduce((s, o) => s + o.total, 0), orders: inMonth.length });
+  }
+  const periods = { day: dayBuckets, week: weekBuckets, month: monthBuckets, year: yearBuckets };
+
+  /* Top dishes by quantity sold, over all time, the last 7 days
+   * and the last 30 days. */
+  const topFor = fromKey => {
+    const counts = {};
+    for (const o of salesOrders) {
+      if (fromKey && o.placedDate < fromKey) continue;
+      for (const it of o.items) counts[it.name] = (counts[it.name] || 0) + (it.qty || 0);
+    }
+    return Object.entries(counts).map(([name, qty]) => ({ name, qty })).sort((a, b) => b.qty - a.qty).slice(0, 5);
+  };
+  const topDishes = { all: topFor(null), week: topFor(shiftKey(today, -6)), month: topFor(shiftKey(today, -29)) };
+
+  const recentOrders = state.orders.slice(-8).reverse().map(o => ({
+    id: o.id, customer: o.customer ? o.customer.name : '', status: o.status, total: o.total, placedAt: o.placedAt
+  }));
+
+  return sendJson(res, 200, {
+    dateIST: today, ordersToday: todays.length, salesToday, averageBill, liveOrders,
+    byStatus, lowStock, periods, topDishes, recentOrders
+  });
 }
 async function staffSaveSettings(req, res) {
   let body;
@@ -959,6 +1031,7 @@ async function staffAdvance(req, res, id) {
   let body;
   try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
   const next = String(body.status || '');
+  if (order.status === 'Cancelled') return sendJson(res, 400, { error: 'This order was cancelled' });
   if (order.paymentStatus === 'pending') return sendJson(res, 400, { error: 'Payment is still pending for this order' });
   const idx = ORDER_FLOW.indexOf(order.status);
   if (ORDER_FLOW[idx + 1] !== next) return sendJson(res, 400, { error: 'Status can only move one step forward' });
@@ -977,6 +1050,24 @@ async function staffAdvance(req, res, id) {
   order.status = next;
   /* Delivered ends live location sharing for good. */
   if (next === 'Delivered') order.rider = null;
+  saveState();
+  return sendJson(res, 200, { order });
+}
+/* Declining a new order: the kitchen says no before accepting it.
+ * Only a Placed order can be declined. The order leaves the live
+ * board, the customer sees it as cancelled with the reason, and it
+ * stops counting as a sale on the dashboard. */
+async function staffCancel(req, res, id) {
+  const order = state.orders.find(o => o.id === Number(id));
+  if (!order) return sendJson(res, 404, { error: 'Order not found' });
+  let body = {};
+  try { body = await readBody(req); } catch (e) { /* a reason is optional */ }
+  if (order.status !== 'Placed') return sendJson(res, 400, { error: 'Only a new order that has not been accepted yet can be declined' });
+  const reason = String((body && body.reason) || '').trim().slice(0, 80) || 'The kitchen could not take this order';
+  order.status = 'Cancelled';
+  order.cancelReason = reason;
+  order.cancelledAt = new Date().toISOString();
+  order.rider = null;
   saveState();
   return sendJson(res, 200, { order });
 }
@@ -1161,6 +1252,8 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/staff/orders' && req.method === 'GET') return staffOrders(res);
       const adv = /^\/api\/staff\/orders\/(\d+)$/.exec(p);
       if (adv && req.method === 'PATCH') return staffAdvance(req, res, adv[1]);
+      const cxl = /^\/api\/staff\/orders\/(\d+)\/cancel$/.exec(p);
+      if (cxl && req.method === 'POST') return staffCancel(req, res, cxl[1]);
       const loc = /^\/api\/staff\/orders\/(\d+)\/location$/.exec(p);
       if (loc && req.method === 'POST') return staffRiderLocation(req, res, loc[1]);
       if (p === '/api/staff/dashboard' && req.method === 'GET') {
