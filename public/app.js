@@ -41,7 +41,25 @@ function hideSplash() {
   setTimeout(() => { sp.style.display = 'none'; }, 650);
 }
 const splashVideo = $('splashVideo');
-if (splashVideo) splashVideo.addEventListener('ended', hideSplash);
+if (splashVideo) {
+  splashVideo.addEventListener('ended', hideSplash);
+  /* Some phones block the video from playing on its own (low battery
+   * mode, data saver, browser setting) and stamp their own play button
+   * on it. When that happens, swap the video for the still emblem so
+   * the play sign never shows; the handover timer below still applies. */
+  const swapToPoster = () => {
+    if (splashVideo.style.display === 'none') return;
+    splashVideo.style.display = 'none';
+    const img = $('splashPoster');
+    if (img) img.classList.remove('hidden');
+  };
+  splashVideo.addEventListener('error', swapToPoster, true);
+  try {
+    const playAttempt = splashVideo.play();
+    if (playAttempt && playAttempt.catch) playAttempt.catch(swapToPoster);
+  } catch (e) { swapToPoster(); }
+  setTimeout(() => { if (splashVideo.paused && !splashVideo.ended) swapToPoster(); }, 1200);
+}
 $('splash').addEventListener('click', hideSplash);
 setTimeout(hideSplash, 3000);
 
@@ -1173,9 +1191,6 @@ async function loadSettings() {
   const s = data.settings;
   if (!s) return;
   if (s.packing) packingPrices = { normalDelivery: s.packing.normalDelivery ?? 10, platesDelivery: s.packing.platesDelivery ?? 20, platesPerItem: s.packing.platesPerPlate ?? 20 };
-  if (Array.isArray(s.deliveryPhones) && s.deliveryPhones.length) {
-    $('deliveryLine').innerHTML = 'Home delivery ' + s.deliveryPhones.map(p => '<strong>' + escapeHtml(p) + '</strong>').join(' &#8226; ');
-  }
   if (s.tagline) document.querySelector('.tagline').textContent = s.tagline;
   if (s.mealsLine) document.querySelector('.brand-meals').textContent = s.mealsLine;
   if (s.locationLine) document.querySelector('.hero-eyebrow').textContent = s.locationLine;
