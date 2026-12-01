@@ -20,7 +20,7 @@
   <img class="topbar-logo" src="/assets/emblem.png" alt="Desi And Delicious logo">
   <div class="topbar-name">
     <span class="topbar-title">DESI &amp; DELICIOUS</span>
-    <button class="topbar-loc" id="topLocBtn" type="button" aria-label="Set your delivery location"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z" fill="#F4F4F5"/></svg><span class="loc-lines"><span class="loc-area" id="topLoc">Law Gate</span><span class="loc-addr" id="topAddr">Set your delivery location</span></span><span class="loc-chev">&#9662;</span></button>
+    <button class="topbar-loc" id="topLocBtn" type="button" aria-label="Set your delivery location"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6a2.5 2.5 0 0 1 0 5.5z" fill="#69A83B"/></svg><span class="loc-lines"><span class="loc-area" id="topLoc">Law Gate</span><span class="loc-addr" id="topAddr">Set your delivery location</span></span><span class="loc-chev">&#9662;</span></button>
   </div>
   <button class="btn-myorders" id="myOrdersBtn" type="button">My Orders<span class="orders-badge hidden" id="ordersBadge"></span></button>
   <button class="avatar-circle" id="avatarBtn" type="button" aria-label="Your delivery details"><span id="avatarInitial"></span></button>
@@ -32,10 +32,17 @@
 </div>
 
 <main class="wrap">
-  <section class="card" id="detailsCard">
+  <section class="card login-card" id="detailsCard">
     <div id="loginBox">
-      <p class="section-kicker">Home delivery</p>
-      <h2>Login to order</h2>
+      <div class="login-hero">
+        <div class="login-hero-text">
+          <p class="login-hero-name">Desi <span>&amp; Delicious</span></p>
+          <p class="login-hero-tag">Desi Bhi, Delicious Bhi. Hot meals, right at your door.</p>
+        </div>
+        <div class="login-hero-art"><img src="/assets/rider-bike.png" alt=""></div>
+      </div>
+      <div class="login-body">
+      <h2 class="login-title">Welcome Back</h2>
       <p class="section-intro">Enter your mobile number. We will send a one time code on WhatsApp. Your phone stays logged in after that, no need to login again.</p>
       <div id="otpStep1">
         <label>Mobile number
@@ -55,6 +62,7 @@
         <p class="form-error" id="otpError"></p>
         <button class="btn-gold" id="verifyOtpBtn" type="button">Verify and login</button>
         <button class="btn-ghost" id="resendOtpBtn" type="button">Send a new code</button>
+      </div>
       </div>
     </div>
   </section>
@@ -224,7 +232,7 @@
         <div class="map-stage" id="mapStage">
           <div class="map-tiles" id="mapTiles"></div>
           <div class="map-pin" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="38" height="38"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z" fill="#3F9E4D" stroke="#0E0F13" stroke-width="1.2"/><circle cx="12" cy="9" r="3.2" fill="#0E0F13"/></svg>
+            <svg viewBox="0 0 24 24" width="38" height="38"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z" fill="#69A83B" stroke="#FFFFFF" stroke-width="1.2"/><circle cx="12" cy="9" r="3.2" fill="#FFFFFF"/></svg>
           </div>
           <div class="map-zoom">
             <button id="mapZoomIn" type="button" aria-label="Zoom in">+</button>

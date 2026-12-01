@@ -1,26 +1,28 @@
-/* Desi And Delicious customer side, Zomato dark style chosen by
- * Sam on 2026-12-01: near black surfaces, white type, one green
- * for every action. Manrope carries everything; the old botanical
- * green, gold and ivory theme is retired. */
+/* Desi And Delicious customer side, the Foodie light theme from
+ * the reel Sam shared on 2026-12-01: white surfaces, black type,
+ * and an olive to lime green gradient for the header panel and
+ * every main action. It replaces the Zomato dark style from
+ * earlier the same day. The kitchen side keeps Sam's black
+ * and gold design. */
 :root {
-  --bg: #0e0f13;
-  --surface: #16171c;
-  --surface-2: #1e1f26;
-  --surface-3: #26272f;
-  --line: rgba(255, 255, 255, 0.09);
-  --line-soft: rgba(255, 255, 255, 0.06);
-  --text: #f4f4f5;
-  --text-2: #c9c9ce;
-  --muted: #9c9da4;
-  --faint: #6f7078;
-  --green: #3f9e4d;
-  --green-bright: #57b25e;
-  --green-light: #7ed491;
-  --green-deep: #2e7d43;
-  --amber: #e0a83e;
-  --danger: #ff8f8f;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f4f6ef;
+  --surface-3: #e7ebdd;
+  --line: rgba(23, 26, 19, 0.13);
+  --line-soft: rgba(23, 26, 19, 0.07);
+  --text: #171a13;
+  --text-2: #454c3d;
+  --muted: #75806a;
+  --faint: #9aa48e;
+  --green: #69a83b;
+  --green-bright: #8cc63f;
+  --green-light: #578c26;
+  --green-deep: #46611f;
+  --amber: #a86e0c;
+  --danger: #d92d20;
   --radius: 16px;
-  --shadow: 0 24px 55px rgba(0, 0, 0, 0.5);
+  --shadow: 0 24px 55px rgba(60, 78, 31, 0.18);
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -41,7 +43,7 @@ button { -webkit-tap-highlight-color: transparent; }
   position: sticky; top: 0; z-index: 60;
   display: flex; align-items: center; gap: 8px;
   padding: 10px 12px;
-  background: rgba(14, 15, 19, 0.97);
+  background: rgba(255, 255, 255, 0.97);
   border-bottom: 1px solid var(--line-soft);
   backdrop-filter: blur(6px);
 }
@@ -123,19 +125,40 @@ input[type="text"], input[type="tel"], textarea {
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 input::placeholder, textarea::placeholder { color: var(--faint); }
-input:focus, textarea:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgba(63, 158, 77, 0.22); }
+input:focus, textarea:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 3px rgba(122, 182, 72, 0.25); }
 .hidden { display: none !important; }
 .form-error { color: var(--danger); font-size: 13.5px; line-height: 1.45; min-height: 18px; margin: 4px 0 9px; }
 .demo-code {
-  background: rgba(63, 158, 77, 0.12); border: 1px solid rgba(63, 158, 77, 0.4);
-  color: #bfe9c8; border-radius: 12px; padding: 10px 12px; font-weight: 700; font-size: 14px;
+  background: rgba(122, 182, 72, 0.14); border: 1px solid rgba(105, 168, 59, 0.45);
+  color: #3c5a14; border-radius: 12px; padding: 10px 12px; font-weight: 700; font-size: 14px;
 }
 
+/* ---------- login, the Foodie reel layout ---------- */
+.login-card { padding: 0; overflow: hidden; }
+.login-hero {
+  display: flex; align-items: center; gap: 10px;
+  padding: 24px 20px 30px;
+  background: linear-gradient(130deg, #3c4e1f 0%, #5a7a2e 55%, #8cc63f 125%);
+  border-radius: 0 0 30px 30px;
+}
+.login-hero-text { flex: 1; min-width: 0; }
+.login-hero-name { margin: 0; font-size: 27px; font-weight: 800; letter-spacing: -0.01em; color: #ffffff; line-height: 1.12; }
+.login-hero-name span { color: #c9e69b; }
+.login-hero-tag { margin: 7px 0 0; font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, 0.88); }
+.login-hero-art { flex: none; width: 112px; height: 112px; border-radius: 50%; background: #e4efcd; display: grid; place-items: center; overflow: hidden; }
+.login-hero-art img { width: 96px; height: auto; display: block; }
+.login-body { padding: 20px 20px 22px; }
+.login-title { margin: 0 0 6px; font-size: 24px; font-weight: 800; }
+.login-card label { color: var(--text-2); }
+.login-card input { border-radius: 999px; background: #f5f6f1; padding: 13px 18px; }
+.login-card .btn-gold { width: 100%; padding: 14px; font-size: 16px; }
+.login-card .btn-ghost { width: 100%; margin-top: 9px; }
+
 .btn-gold {
-  background: var(--green);
+  background: linear-gradient(120deg, #46611f 0%, #69a83b 60%, #8cc63f 100%);
   color: #fff;
   border: none;
-  border-radius: 12px;
+  border-radius: 999px;
   font-size: 15px; font-weight: 800; letter-spacing: 0.01em;
   padding: 13px 20px; cursor: pointer;
   box-shadow: 0 10px 22px rgba(63, 158, 77, 0.25);
@@ -173,11 +196,11 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 .search-bar input::placeholder { color: var(--faint); }
 
 /* Offer banner under the search bar */
-.offer-banner { display: flex; align-items: center; gap: 12px; margin: 12px 0 2px; padding: 15px; border-radius: 16px; background: linear-gradient(130deg, #22305c 0%, #131a30 80%); border: 1px solid rgba(140, 165, 255, 0.22); }
+.offer-banner { display: flex; align-items: center; gap: 12px; margin: 12px 0 2px; padding: 15px; border-radius: 16px; background: linear-gradient(120deg, #3c4e1f 0%, #69a83b 70%, #8cc63f 115%); border: 1px solid rgba(70, 97, 31, 0.35); }
 .offer-text { flex: 1; min-width: 0; }
-.offer-kicker { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: #a9bcff; }
+.offer-kicker { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: #dcebc0; }
 .offer-title { margin: 5px 0 11px; font-size: 17.5px; line-height: 1.3; font-weight: 800; color: #fff; }
-.offer-cta { background: var(--green); color: #fff; border: none; font-weight: 800; font-size: 13.5px; padding: 8px 16px; border-radius: 999px; cursor: pointer; }
+.offer-cta { background: #ffffff; color: var(--green-deep); border: none; font-weight: 800; font-size: 13.5px; padding: 8px 16px; border-radius: 999px; cursor: pointer; }
 .offer-img { width: 104px; height: 96px; object-fit: cover; border-radius: 12px; flex: none; }
 
 /* Category circles */
@@ -238,7 +261,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 .reco-foot { display: flex; align-items: center; justify-content: space-between; margin-top: auto; font-size: 16px; }
 .reco-action .btn-add {
   background: rgba(13, 19, 14, 0.92); color: var(--green-light);
-  border: 1px solid rgba(126, 212, 145, 0.45);
+  border: 1px solid rgba(70, 97, 31, 0.4);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
   font-size: 15px; padding: 7px 20px;
 }
@@ -270,7 +293,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 .dish-price { font-size: 17.5px; font-weight: 700; color: var(--text); margin-top: 3px; }
 .dish-media { position: relative; flex: none; width: 152px; }
 .dish-round { width: 152px; height: 150px; border-radius: 16px; object-fit: cover; display: block; background: var(--surface-2); }
-.dish-row.locked .dish-round { filter: grayscale(0.45) brightness(0.62); }
+.dish-row.locked .dish-round { filter: saturate(0.45) brightness(1.03) opacity(0.78); }
 .dish-tile-round {
   display: flex; align-items: center; justify-content: center;
   background: var(--surface-2);
@@ -289,7 +312,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 }
 .btn-add:disabled { background: var(--surface-3); color: var(--faint); cursor: not-allowed; box-shadow: none; }
 .btn-add.small { padding: 6px 15px; font-size: 13px; }
-.stepper { display: inline-flex; align-items: center; gap: 2px; background: var(--green); border-radius: 10px; overflow: hidden; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4); }
+.stepper { display: inline-flex; align-items: center; gap: 2px; background: linear-gradient(120deg, #46611f 0%, #69a83b 60%, #8cc63f 100%); border-radius: 10px; overflow: hidden; box-shadow: 0 6px 16px rgba(60, 78, 31, 0.3); }
 .stepper button {
   width: 34px; height: 40px; border: none; background: none; color: #fff;
   font-size: 18px; font-weight: 800; cursor: pointer; font-family: inherit;
@@ -302,7 +325,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 .cart-bar {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: 12px;
   width: min(712px, calc(100% - 20px));
-  background: linear-gradient(90deg, #3c9950, #4da34a);
+  background: linear-gradient(90deg, #46611f, #7ab648);
   border: none; border-radius: 14px;
   padding: 14px 18px; display: flex; align-items: center; justify-content: space-between;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55); z-index: 40;
@@ -317,7 +340,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 
 /* ---------- modals ---------- */
 .modal {
-  position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+  position: fixed; inset: 0; background: rgba(20, 24, 14, 0.5);
   backdrop-filter: blur(6px);
   display: flex; align-items: flex-end; justify-content: center; z-index: 60;
 }
@@ -351,7 +374,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
   padding: 4px 13px 4px 42px; font-size: 14px; color: var(--text);
 }
 .bill-box {
-  margin-top: 17px; background: #101116;
+  margin-top: 17px; background: var(--surface-2);
   border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
 }
 .bill-box .line-row:last-child { border-bottom: none; }
@@ -378,7 +401,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 .co-name { font-size: 17px; font-weight: 700; color: var(--text); }
 .co-price { font-size: 16px; font-weight: 700; color: var(--text); white-space: nowrap; }
 .co-nopack { font-size: 12px; color: var(--faint); }
-.pack-toggle { display: inline-flex; background: #101116; border: 1px solid var(--surface-3); border-radius: 999px; padding: 2px; gap: 2px; width: fit-content; }
+.pack-toggle { display: inline-flex; background: var(--surface-2); border: 1px solid var(--surface-3); border-radius: 999px; padding: 2px; gap: 2px; width: fit-content; }
 .pack-toggle button { border: 0; background: transparent; color: var(--text-2); font-size: 12px; font-weight: 700; padding: 4px 11px; border-radius: 999px; cursor: pointer; }
 .pack-toggle button.on { background: var(--green); color: #fff; }
 .co-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
@@ -398,7 +421,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 .moc-item { display: flex; justify-content: space-between; gap: 14px; font-size: 14.5px; color: var(--text-2); padding: 3px 0; }
 .moc-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 15px; color: var(--text); }
 .moc-total { margin-left: auto; font-weight: 800; }
-.stage-banner { display: flex; gap: 14px; align-items: flex-start; border-radius: 16px; padding: 16px; background: linear-gradient(135deg, #2f8f4a 0%, #1e6335 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,0.14); }
+.stage-banner { display: flex; gap: 14px; align-items: flex-start; border-radius: 16px; padding: 16px; background: linear-gradient(135deg, #557f24 0%, #3c4e1f 100%); box-shadow: inset 0 1px 0 rgba(255,255,255,0.14); }
 .stage-icon { flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.16); color: #eafff2; }
 .stage-text { flex: 1; min-width: 0; }
 .stage-title { font-size: 19px; font-weight: 800; color: #f2fff6; line-height: 1.15; }
@@ -452,7 +475,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 /* Live track: map with the delivery partner pin and the sheet
  * below it, Zomato style. */
 .track-wrap { margin: 12px 0 4px; }
-.track-map { position: relative; height: 250px; border-radius: 18px; overflow: hidden; background: #101116; border: 1px solid var(--line); }
+.track-map { position: relative; height: 250px; border-radius: 18px; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); }
 .track-tiles img { position: absolute; width: 256px; height: 256px; }
 .track-route { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
 .track-route polyline { fill: none; stroke: var(--green-bright); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
@@ -489,7 +512,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 .map-picker { margin-top: 10px; }
 .map-stage {
   position: relative; height: 250px; border-radius: 16px; overflow: hidden;
-  border: 1px solid var(--line); background: #101116;
+  border: 1px solid var(--line); background: var(--surface-2);
   touch-action: none; cursor: grab;
 }
 .map-stage:active { cursor: grabbing; }
@@ -584,7 +607,7 @@ input:focus, textarea:focus { outline: none; border-color: var(--green); box-sha
 .contact-opt.on { background: rgba(63, 158, 77, 0.16); border-color: var(--green); color: var(--green-light); }
 .receiver-card {
   border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px;
-  background: #101116; font-size: 14.5px; font-weight: 700; color: var(--text);
+  background: var(--surface-2); font-size: 14.5px; font-weight: 700; color: var(--text);
 }
 .label-chips { display: flex; gap: 9px; flex-wrap: wrap; }
 .label-chip {
