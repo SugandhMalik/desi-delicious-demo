@@ -179,20 +179,29 @@ with sync_playwright() as p:
     page.fill('#dishSearch', '')
     page.wait_for_timeout(400)
 
-    # checkout shows the whole order together on one thali, and
-    # adding from the Goes well list adds one more bowl to the thali
+    # checkout opens with the items as rows (no thali visual), and
+    # the delivery address can be chosen from the saved addresses
     page.click('#viewCartBtn')
     page.wait_for_selector('#checkoutModal:not(.hidden)', timeout=5000)
     page.wait_for_timeout(700)
-    check('checkout shows one thali', page.query_selector('.thali') is not None)
-    bowls = page.query_selector_all('.thali-item')
-    first_count = len(bowls)
-    check('thali holds a bowl for each cart dish', first_count >= 1)
-    check('thali bowl carries the dish photo', page.evaluate("(() => { const i = document.querySelector('.thali-item img'); return !!i && i.complete && i.naturalWidth > 0; })()"))
+    check('checkout has no thali visual', page.query_selector('.thali') is None and 'Your thali' not in page.inner_text('#checkoutModal'))
+    check('checkout lists the saved address to choose from', page.query_selector('#coAddrList .co-addr-card') is not None)
+    check('the current address is marked Deliver here', page.query_selector('#coAddrList .co-addr-card.selected') is not None and 'Deliver here' in page.inner_text('#coAddrList'))
+    # Add new address from checkout opens the address book, and
+    # closing it lands back on the checkout
+    page.click('#coAddAddrBtn')
+    page.wait_for_selector('#locModal:not(.hidden)', timeout=6000)
+    check('Add new address opens the address book from checkout', True)
+    page.click('#locCloseBtn')
+    page.wait_for_selector('#checkoutModal:not(.hidden)', timeout=6000)
+    check('closing the address book returns to checkout', True)
+    rows = page.query_selector_all('#checkoutLines .co-row')
+    first_count = len(rows)
+    check('checkout holds a row for each cart dish', first_count >= 1)
     page.click('#recoBox [data-reco]')
     page.wait_for_timeout(700)
-    bowls = page.query_selector_all('.thali-item')
-    check('adding a dish adds a bowl to the thali', len(bowls) == first_count + 1)
+    rows = page.query_selector_all('#checkoutLines .co-row')
+    check('adding a dish adds a row to the checkout', len(rows) == first_count + 1)
     # packing is asked per item: choosing Plates for the Dal Tadka
     # adds a plates line for that one item to the bill
     check('bill has no plates line before a choice', 'Plates packing' not in page.inner_text('#billBox'))
@@ -200,7 +209,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(400)
     bill = page.inner_text('#billBox')
     check('plates packing line appears for the chosen item', 'Plates packing (1 item)' in bill and 'Rs 20' in bill)
-    page.screenshot(path=SHOT + '/ui12_checkout_thali.png')
+    page.screenshot(path=SHOT + '/ui12_checkout.png')
     # checkout also offers the manual map option, not only GPS
     check('checkout offers Set on map', page.query_selector('#coMapBtn') is not None)
     page.click('#coMapBtn')
@@ -211,13 +220,11 @@ with sync_playwright() as p:
     page.click('#locCloseBtn')
     page.wait_for_timeout(400)
     check('map point saved from checkout', 'saved from the map' in page.inner_text('#coLocStatus'))
-    # an item can be removed at checkout: the row, its thali bowl
-    # and its plates line all go away
-    bowls_before = len(page.query_selector_all('.thali-item'))
+    # an item can be removed at checkout: the row and its plates
+    # line both go away
     page.locator('.co-row', has_text='Dal Tadka').locator('[data-remove]').click()
     page.wait_for_timeout(500)
     check('removed item leaves the checkout rows', page.locator('.co-row', has_text='Dal Tadka').count() == 0)
-    check('removed item leaves the thali', len(page.query_selector_all('.thali-item')) == bowls_before - 1)
     check('plates line leaves the bill with the item', 'Plates packing' not in page.inner_text('#billBox'))
     page.click('#closeCheckoutBtn')
 
@@ -243,7 +250,8 @@ with sync_playwright() as p:
     check('track view shows the same banner', 'Order placed' in page.inner_text('#trackResult .stage-title'))
 
     # the kitchen takes the same order through its stages, and the
-    # customer banner follows: Accept order, then Food accepted
+    # customer banner follows: accepting starts the cooking at once,
+    # there is no start cooking step for the kitchen to mark
     ctx3 = b.new_context(viewport={'width': 390, 'height': 844}, geolocation={'latitude': 31.2550, 'longitude': 75.7050}, permissions=['geolocation'])
     page3 = ctx3.new_page()
     page3.goto(BASE + '/kitchen')
@@ -252,21 +260,21 @@ with sync_playwright() as p:
     page3.wait_for_selector('.order-card', timeout=8000)
     check('kitchen shows the paid order with Accept button', 'Accept' in page3.inner_text('.order-card') and 'Decline' in page3.inner_text('.order-card'))
     page3.click('.order-card [data-advance]')
-    page3.wait_for_timeout(800)
-    page.click('#trackRefreshBtn')
-    page.wait_for_function("document.querySelector('#trackResult .stage-title').textContent.includes('Food accepted')", timeout=8000)
-    check('track banner follows the kitchen: Food accepted', True)
-    check('two segments filled at accepted', page.evaluate("document.querySelectorAll('#trackResult .seg.on').length") == 2)
-    page.screenshot(path=SHOT + '/ui14_track_accepted.png')
-    # cooking: the customer sees the cooking stage while it cooks
-    page3.click('.order-card [data-advance]')
-    page3.wait_for_function("document.querySelector('.order-card [data-advance]').textContent.includes('Mark ready')", timeout=8000)
+    page3.wait_for_function("document.querySelector('#liveList .order-card [data-advance]') && document.querySelector('#liveList .order-card [data-advance]').textContent.includes('Mark ready')", timeout=8000)
+    check('accepting moves the order to Live Orders with Mark ready', True)
+    check('no start cooking option in the kitchen', 'Start cooking' not in page3.inner_text('body'))
+    check('kitchen card says the kitchen is cooking', 'Kitchen is cooking' in page3.inner_text('#liveList'))
     page.click('#trackRefreshBtn')
     page.wait_for_function("document.querySelector('#trackResult .stage-title').textContent.includes('Cooking')", timeout=8000)
-    check('track shows Cooking while the kitchen cooks', page.query_selector('#trackResult .cook-pot') is not None)
-    # ready: the food ready stage shows before pickup
+    check('track banner follows the kitchen: Cooking', True)
+    check('three segments filled once cooking', page.evaluate("document.querySelectorAll('#trackResult .seg.on').length") == 3)
+    check('track shows the cooking pot while it cooks', page.query_selector('#trackResult .cook-pot') is not None)
+    page.screenshot(path=SHOT + '/ui14_track_cooking.png')
+    # ready: the food ready stage shows before pickup, and the
+    # kitchen card says it is ready for the delivery partner
     page3.click('.order-card [data-advance]')
     page3.wait_for_function("document.querySelector('.order-card [data-advance]').textContent.includes('Mark picked up')", timeout=8000)
+    check('kitchen card says ready for delivery partner to pick', 'Ready for delivery partner to pick' in page3.inner_text('#liveList'))
     page.click('#trackRefreshBtn')
     page.wait_for_function("document.querySelector('#trackResult .stage-title').textContent.includes('Food ready')", timeout=8000)
     check('track shows Food ready before pickup', page.evaluate("document.querySelectorAll('#trackResult .seg.on').length") == 4)

@@ -232,9 +232,9 @@ async function main() {
 
     /* ---- status flow ---- */
     const acc = await req('PATCH', '/api/staff/orders/' + o1.id, { status: 'Accepted' }, '2345');
-    check('staff: order advances Placed to Accepted', acc.status === 200 && acc.data.order.status === 'Accepted', JSON.stringify(acc));
+    check('staff: accepting starts the cooking straight away', acc.status === 200 && acc.data.order.status === 'Preparing', JSON.stringify(acc));
     const adv = await req('PATCH', '/api/staff/orders/' + o1.id, { status: 'Preparing' }, '2345');
-    check('staff: order advances Accepted to Preparing', adv.status === 200 && adv.data.order.status === 'Preparing', JSON.stringify(adv));
+    check('staff: there is no separate start cooking step to mark', adv.status === 400, JSON.stringify(adv));
     const skip = await req('PATCH', '/api/staff/orders/' + o1.id, { status: 'Delivered' }, '2345');
     check('staff: skipping a status step is refused', skip.status === 400, JSON.stringify(skip));
 
@@ -327,7 +327,6 @@ async function main() {
     const oLoc = rLoc.data.order;
     await payDemo(oLoc.id);
     await req('PATCH', '/api/staff/orders/' + oLoc.id, { status: 'Accepted' }, '2345');
-    await req('PATCH', '/api/staff/orders/' + oLoc.id, { status: 'Preparing' }, '2345');
     const advReady = await req('PATCH', '/api/staff/orders/' + oLoc.id, { status: 'Ready' }, '2345');
     check('rider: the order passes through Ready before pickup', advReady.status === 200 && advReady.data.order.status === 'Ready', JSON.stringify(advReady.data));
     const trackReady = await req('GET', '/api/track?order=' + oLoc.id + '&phone=9876543210');

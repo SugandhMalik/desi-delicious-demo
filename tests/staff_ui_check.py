@@ -40,9 +40,11 @@ def advance(oid, status):
 o_accept1 = make_order(2)
 o_accept2 = make_order(1)
 o_live = make_order(1)
-advance(o_live, 'Accepted'); advance(o_live, 'Preparing')
+advance(o_live, 'Accepted'); advance(o_live, 'Ready')
+o_cook = make_order(1)
+advance(o_cook, 'Accepted')
 o_done = make_order(1)
-for st in ['Accepted', 'Preparing', 'Ready', 'Out for delivery', 'Delivered']:
+for st in ['Accepted', 'Ready', 'Out for delivery', 'Delivered']:
     advance(o_done, st)
 
 with sync_playwright() as p:
@@ -71,8 +73,12 @@ with sync_playwright() as p:
     page.wait_for_selector('#tab-orders:not(.hidden)', timeout=8000)
     page.wait_for_function("document.querySelectorAll('#acceptList .order-card').length === 2", timeout=8000)
     check('orders split: two new orders wait in Accept Orders', True)
-    check('orders split: the cooking order sits in Live Orders',
-          page.evaluate("document.querySelectorAll('#liveList .order-card').length") == 1)
+    check('orders split: the cooking and ready orders sit in Live Orders',
+          page.evaluate("document.querySelectorAll('#liveList .order-card').length") == 2)
+    live_text = page.inner_text('#liveList')
+    check('live card says the kitchen is cooking once accepted', 'Kitchen is cooking' in live_text)
+    check('live card says ready for delivery partner to pick', 'Ready for delivery partner to pick' in live_text)
+    check('no start cooking option anywhere in the kitchen', 'Start cooking' not in page.inner_text('body'))
     check('orders split: the delivered order rests in Completed',
           page.evaluate("document.querySelectorAll('#doneList .order-card').length") == 1)
     accept_text = page.inner_text('#acceptList')
