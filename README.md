@@ -13,10 +13,12 @@ Port comes from the PORT environment variable, default 3104.
 Guest page: http://localhost:3104/
 Staff page: http://localhost:3104/kitchen
 
-Optional persistence: set DESI_STATE_FILE to a JSON file path and
-the whole state (menu timings, stock, orders, consumption and the
-owner settings) is snapshotted there on every change and reloaded
-on boot. With no file set, a restart resets to the seed.
+Persistence: when DATABASE_URL is set, the whole state (menu
+timings, stock, orders, customers and the owner settings) lives in
+a Neon Postgres database and survives restarts and deploys. For
+local runs, DESI_STATE_FILE can point to a JSON file instead and
+the state is snapshotted there on every change. With neither set,
+a restart resets to the seed.
 
 ## Staff PINs
 
