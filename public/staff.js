@@ -11,18 +11,24 @@ const $ = id => document.getElementById(id);
 const rs = n => 'Rs ' + n;
 const FLOW = ['Placed', 'Accepted', 'Preparing', 'Ready', 'Out for delivery', 'Delivered'];
 const NEXT_LABEL = { 'Ready': 'Mark ready', 'Out for delivery': 'Mark picked up', 'Delivered': 'Mark delivered' };
-/* The words on the card for each state, the way the kitchen talks:
- * once an order is accepted the kitchen is cooking it, and once it
- * is ready it waits for the delivery partner to pick it up. */
-const STATUS_LABEL = { 'Placed': 'Placed', 'Accepted': 'Kitchen is cooking', 'Preparing': 'Kitchen is cooking', 'Ready': 'Ready for delivery partner to pick', 'Out for delivery': 'Out for delivery', 'Delivered': 'Delivered', 'Cancelled': 'Cancelled' };
+/* The stage words on the card are the same five the customer
+ * sees: Accepted, Cooking, Ready to be picked, Picked, Delivered.
+ * Accepting starts the cooking, so a new order reads Accepted
+ * until the kitchen takes it, then Cooking. */
+const STATUS_LABEL = { 'Placed': 'Accepted', 'Accepted': 'Cooking', 'Preparing': 'Cooking', 'Ready': 'Ready to be picked', 'Out for delivery': 'Picked', 'Delivered': 'Delivered', 'Cancelled': 'Cancelled' };
 const ROLE_TABS = {
-  kitchen: [ ['orders', 'Orders'], ['inventory', 'Inventory'] ],
-  owner: [ ['dashboard', 'Dashboard'], ['orders', 'Orders'], ['inventory', 'Inventory'], ['menu', 'Menu timings'], ['settings', 'Settings'] ]
+  kitchen: [ ['orders', 'Orders'], ['inventory', 'Inventory'], ['support', 'Support'] ],
+  owner: [ ['dashboard', 'Dashboard'], ['orders', 'Orders'], ['inventory', 'Inventory'], ['menu', 'Menu timings'], ['support', 'Support'], ['settings', 'Settings'] ]
 };
 let activeTab = 'orders';
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+function starsText(n) {
+  let s = '';
+  for (let i = 1; i <= 5; i++) s += i <= n ? '★' : '☆';
+  return s;
 }
 async function api(path, opts) {
   const res = await fetch(path, { ...(opts || {}), headers: { 'x-desi-pin': pin, 'Content-Type': 'application/json' } });
@@ -48,7 +54,7 @@ async function tryLogin() {
     $('roleBadge').classList.remove('hidden');
     buildTabs();
     if (role === 'owner') loadDashboard();
-    loadOrders(); loadInventory();
+    loadOrders(); loadInventory(); loadSupport();
     if (role === 'owner') { loadMenu(); loadSettings(); }
   } catch (e) {
     $('loginError').textContent = 'PIN not accepted. Please try again.';
@@ -83,7 +89,7 @@ function buildTabs() {
 function showTab(name) {
   activeTab = name;
   document.querySelectorAll('#tabsNav .tab[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
-  for (const n of ['dashboard', 'orders', 'inventory', 'menu', 'settings']) {
+  for (const n of ['dashboard', 'orders', 'inventory', 'menu', 'settings', 'support']) {
     const sec = $('tab-' + n);
     if (sec) sec.classList.toggle('hidden', n !== name);
   }
@@ -128,6 +134,14 @@ function renderDashboard() {
     '<span class="recent-right"><span class="status-pill' + (o.status === 'Delivered' ? ' done' : o.status === 'Cancelled' ? ' cancelled' : '') + '">' + o.status + '</span>' +
     '<span class="count-num">' + rs(o.total) + '</span></span></div>').join('')
     : '<p class="empty-note">No orders yet.</p>';
+  /* Guest reviews are real ratings from delivered orders. With
+   * none yet, the block honestly says so. */
+  const reviews = data.reviews || [];
+  $('guestReviews').innerHTML = reviews.length ? reviews.map(r =>
+    '<div class="review-row"><span class="review-stars">' + starsText(r.stars) + '</span>' +
+    '<span class="review-body"><strong>' + escapeHtml(r.customer || 'Guest') + '</strong> &#8226; Order ' + r.orderId +
+    (r.comment ? '<br>' + escapeHtml(r.comment) : '') + '</span></div>').join('')
+    : '<p class="empty-note">No guest reviews yet.</p>';
   $('statusCounts').innerHTML = FLOW.concat(['Cancelled']).map(s =>
     '<div class="count-row"><span>' + s + '</span><span class="count-num">' + (data.byStatus[s] || 0) + '</span></div>').join('');
   const host = $('lowStockList');
@@ -413,6 +427,95 @@ document.addEventListener('click', async e => {
 });
 $('refreshMenuBtn').addEventListener('click', () => loadMenu().catch(err => alert(err.message)));
 
+/* ---------- support: cases, order chat, coupons ---------- */
+let supportData = null;
+async function loadSupport() {
+  supportData = await api('/api/staff/support');
+  renderSupport();
+}
+function chatThreadHtml(messages) {
+  if (!messages || !messages.length) return '<p class="empty-note">No chat messages on this order yet.</p>';
+  return '<div class="chat-thread">' + messages.map(m =>
+    '<div class="chat-msg ' + (m.from === 'kitchen' ? 'kitchen' : 'customer') + '">' +
+    (m.text ? '<span class="chat-text">' + escapeHtml(m.text) + '</span>' : '') +
+    (m.photo ? '<img class="chat-photo" src="' + m.photo + '" alt="Photo sent by the customer">' : '') +
+    '<span class="chat-who">' + (m.from === 'kitchen' ? 'Kitchen' : 'Customer') + '</span></div>').join('') + '</div>';
+}
+function caseCard(k) {
+  const el = document.createElement('div');
+  el.className = 'order-card support-card';
+  const when = placedLabel(k.createdAt);
+  el.innerHTML =
+    '<div class="order-top"><span class="order-id">Order ' + k.orderId + ' &#8226; ' + (k.type === 'refund' ? 'Refund request' : 'Complaint') + '</span>' +
+    '<span class="status-pill' + (k.status === 'resolved' ? ' done' : '') + '">' + (k.status === 'resolved' ? 'Resolved' : 'Open') + '</span></div>' +
+    '<div class="order-customer"><strong>' + escapeHtml(k.customerName || '') + '</strong> &#8226; ' + escapeHtml(k.phone || '') + '</div>' +
+    '<div class="order-meta">Raised at ' + when + ' &#8226; Order total ' + rs(k.orderTotal || 0) + ' &#8226; Stage ' + escapeHtml(k.orderStatus || '') + '</div>' +
+    '<p class="case-message">' + escapeHtml(k.message) + '</p>' +
+    '<h4 class="case-sub">Chat with the customer</h4>' + chatThreadHtml(k.chat) +
+    '<div class="reply-row"><input type="text" id="reply-' + k.id + '" placeholder="Reply to the customer">' +
+    '<button class="btn-gold" type="button" data-reply-case="' + k.id + '">Reply</button></div>' +
+    '<h4 class="case-sub">Give a coupon</h4>' +
+    '<div class="coupon-form">' +
+    '<select id="ckind-' + k.id + '"><option value="flat">Flat Rs off</option><option value="percent">Percent off</option></select>' +
+    '<input type="number" id="cvalue-' + k.id + '" min="1" placeholder="Amount or percent">' +
+    '<input type="number" id="ccap-' + k.id + '" min="0" placeholder="Max saving (optional)">' +
+    '<button class="btn-ghost" type="button" data-issue-case="' + k.id + '">Give coupon</button></div>' +
+    '<p class="dim">The coupon goes to this customer number, works once, and stays valid for 30 days.</p>' +
+    '<p class="error" id="caseError-' + k.id + '"></p>' +
+    (k.status !== 'resolved' ? '<div class="order-actions"><button class="btn-ghost" type="button" data-resolve-case="' + k.id + '">Mark resolved</button></div>' : '');
+  return el;
+}
+function renderSupport() {
+  const data = supportData;
+  if (!data) return;
+  const host = $('supportList');
+  host.innerHTML = '';
+  if (!data.cases.length) host.innerHTML = '<p class="empty-note">No support cases yet.</p>';
+  for (const k of data.cases) host.appendChild(caseCard(k));
+  const chost = $('couponList');
+  if (!data.coupons.length) { chost.innerHTML = '<p class="empty-note">No coupons given yet.</p>'; return; }
+  chost.innerHTML = data.coupons.map(c =>
+    '<div class="count-row"><span><strong>' + escapeHtml(c.code) + '</strong> &#8226; ' + escapeHtml(c.phone) + '</span>' +
+    '<span>' + (c.kind === 'percent' ? c.value + '% off' + (c.cap ? ' up to ' + rs(c.cap) : '') : rs(c.value) + ' off') + '</span>' +
+    '<span class="case-state ' + c.state + '">' + (c.state === 'active' ? 'Active' : c.state === 'used' ? 'Used' : 'Expired') + '</span></div>').join('');
+}
+document.addEventListener('click', async e => {
+  const reply = e.target.closest('[data-reply-case]');
+  if (reply) {
+    const id = reply.dataset.replyCase;
+    const input = $('reply-' + id);
+    const text = input ? input.value.trim() : '';
+    if (!text) { alert('Please write a reply first.'); return; }
+    try { await api('/api/staff/support/' + id + '/reply', { method: 'POST', body: JSON.stringify({ text }) }); loadSupport(); }
+    catch (err) { alert(err.message); }
+    return;
+  }
+  const issue = e.target.closest('[data-issue-case]');
+  if (issue) {
+    const id = issue.dataset.issueCase;
+    const errEl = $('caseError-' + id);
+    if (errEl) errEl.textContent = '';
+    const kind = ($('ckind-' + id) || {}).value || 'flat';
+    const value = parseInt(($('cvalue-' + id) || {}).value, 10);
+    const capRaw = ($('ccap-' + id) || {}).value;
+    if (!Number.isInteger(value) || value <= 0) { if (errEl) errEl.textContent = 'Please add the amount or percent first.'; return; }
+    try {
+      const body = { kind, value };
+      if (kind === 'percent' && capRaw !== '' && capRaw !== undefined) body.cap = parseInt(capRaw, 10);
+      const data = await api('/api/staff/support/' + id + '/coupon', { method: 'POST', body: JSON.stringify(body) });
+      loadSupport();
+      alert('Coupon ' + data.coupon.code + ' given to the customer. It stays valid for 30 days.');
+    } catch (err) { if (errEl) errEl.textContent = err.message; }
+    return;
+  }
+  const resolve = e.target.closest('[data-resolve-case]');
+  if (resolve) {
+    try { await api('/api/staff/support/' + resolve.dataset.resolveCase + '/resolve', { method: 'POST', body: '{}' }); loadSupport(); }
+    catch (err) { alert(err.message); }
+  }
+});
+$('refreshSupportBtn').addEventListener('click', () => loadSupport().catch(err => alert(err.message)));
+
 /* ---------- settings (owner) ---------- */
 async function loadSettings() {
   const data = await api('/api/staff/settings');
@@ -421,6 +524,7 @@ async function loadSettings() {
   $('sTagline').value = s.tagline || '';
   $('sMealsLine').value = s.mealsLine || '';
   $('sLocationLine').value = s.locationLine || '';
+  $('sReviewLink').value = s.googleReviewLink || '';
   $('sPhone1').value = (s.deliveryPhones || [])[0] || '';
   $('sPhone2').value = (s.deliveryPhones || [])[1] || '';
   $('sPackPoly').value = s.packing.polythene;
@@ -467,6 +571,7 @@ $('saveSettingsBtn').addEventListener('click', async () => {
     tagline: $('sTagline').value.trim(),
     mealsLine: $('sMealsLine').value.trim(),
     locationLine: $('sLocationLine').value.trim(),
+    googleReviewLink: $('sReviewLink').value.trim(),
     deliveryPhones: phones,
     packing: { polythene: parseInt($('sPackPoly').value, 10), platesPerPlate: parseInt($('sPackPlates').value, 10) },
     deliveryTeam: teamDraft

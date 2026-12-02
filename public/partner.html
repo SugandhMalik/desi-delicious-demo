@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desi And Delicious, Delivery Partner</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/staff.css">
+</head>
+<body>
+<header class="staff-head">
+  <div class="brand">
+    <img src="/assets/emblem.png" alt="Desi And Delicious emblem">
+    <div class="brand-text">
+      <h1>DESI &amp; DELICIOUS</h1>
+      <p class="brand-sub">Delivery Partner</p>
+    </div>
+  </div>
+  <span id="partnerBadge" class="role-badge hidden"></span>
+</header>
+
+<main class="staff-wrap">
+  <section id="partnerLoginCard" class="card">
+    <h2>Partner sign in</h2>
+    <p class="dim">Sign in with the mobile number the owner saved for you in the delivery team. Orders that are ready to be picked will appear here.</p>
+    <div class="login-row">
+      <input id="partnerPhone" type="tel" inputmode="numeric" placeholder="10 digit mobile number" maxlength="10">
+      <button class="btn-gold" id="partnerLoginBtn" type="button">Sign in</button>
+    </div>
+    <p class="error" id="partnerLoginError"></p>
+  </section>
+
+  <div id="partnerMain" class="hidden">
+    <div class="section-head">
+      <h2>Deliveries</h2>
+      <span class="partner-tools">
+        <button class="btn-ghost" id="partnerRefreshBtn" type="button">Refresh</button>
+        <button class="btn-ghost" id="partnerOutBtn" type="button">Sign out</button>
+      </span>
+    </div>
+    <h3 class="split-title">Your picked orders <span class="split-count" id="mineCount"></span></h3>
+    <div id="mineList"></div>
+    <h3 class="split-title">Ready to be picked <span class="split-count" id="readyCount"></span></h3>
+    <p class="dim">Check the order number on the parcel, then tap Picked. The customer number appears only after you pick the order.</p>
+    <div id="readyList"></div>
+  </div>
+</main>
+<script src="/partner.js"></script>
+</body>
+</html>

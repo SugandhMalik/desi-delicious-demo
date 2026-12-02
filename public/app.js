@@ -941,12 +941,155 @@ function myOrderCard(o, live) {
     '<div class="moc-items">' + items + '</div>' + stageBanner(live) +
     '<div class="moc-foot"><span>Total</span><span class="moc-total">' + rs(live.total) + '</span>' + trackBtn + '</div></div>';
 }
+/* ---------- order history, ratings, support, chat and coupons ----------
+ * My Orders is now the full history from the server: every order
+ * this phone placed, openable in place. A delivered order can be
+ * rated, can open the outlet page on Google when the owner has
+ * saved the link, and can raise a refund request or a complaint.
+ * Each order carries a chat with the kitchen that asks for a
+ * photo of the order, and the kitchen can answer with a coupon
+ * that stays valid for 30 days. If the server cannot be reached,
+ * the cards saved on this phone still show the way they did. */
+let historyData = null;
+let googleReviewLink = '';
+let histStarPick = {};   // orderId -> stars chosen but not yet saved
+let histCommentDraft = {}; // orderId -> rating words typed before saving
+let openChatOrderId = null;
+let openHistIds = new Set(); // history order ids whose detail is expanded
+let chatPhotoDraft = {}; // orderId -> downscaled photo data URL waiting to send
+let chatPollTimer = null;
+
+function starsText(n) {
+  let s = '';
+  for (let i = 1; i <= 5; i++) s += i <= n ? '★' : '☆';
+  return s;
+}
+function histWhen(iso) {
+  try { return new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
+  catch (e) { return ''; }
+}
+function chatMessagesHtml(messages) {
+  if (!messages || !messages.length) return '<p class="chat-empty">No messages yet. Say hello, or send a photo of your order.</p>';
+  return messages.map(m =>
+    '<div class="chat-msg ' + (m.from === 'kitchen' ? 'kitchen' : 'mine') + '">' +
+    (m.text ? '<span class="chat-text">' + escapeHtml(m.text) + '</span>' : '') +
+    (m.photo ? '<img class="chat-photo-img" src="' + m.photo + '" alt="Photo of the order">' : '') +
+    '<span class="chat-who">' + (m.from === 'kitchen' ? 'Kitchen' : 'You') + '</span></div>').join('');
+}
+function historyCard(o) {
+  const items = (o.items || []).map(i =>
+    '<div class="moc-item"><span>' + escapeHtml(i.name) + ' × ' + i.qty + '</span><span>' + rs(i.lineTotal) + '</span></div>').join('');
+  const summary = (o.items || []).map(i => escapeHtml(i.name) + ' × ' + i.qty).join(', ');
+  const delivered = o.status === 'Delivered';
+  const live = !delivered && o.status !== 'Cancelled' && o.paymentStatus !== 'pending';
+  const open = openHistIds.has(String(o.id));
+  let html = '<div class="my-order-card' + (open ? ' open' : '') + '" data-hist="' + o.id + '"><div class="moc-head"><span class="moc-id">Order #' + o.id + '</span>' +
+    '<span class="moc-head-right"><span class="moc-when">' + histWhen(o.placedAt) + '</span>' +
+    '<button type="button" class="moc-dots" data-hist-toggle="' + o.id + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-label="Show order details">⋮</button></span></div>' +
+    '<div class="moc-summary">' + summary + '</div>' +
+    '<div class="moc-foot"><span class="moc-pill">' + escapeHtml(o.statusLabel || o.status) + '</span><span>Total</span><span class="moc-total">' + rs(o.total) + '</span></div>';
+  if (live) html += stageBanner(o) + '<div class="hist-actions"><button class="btn-ghost small" data-track-order="' + o.id + '" type="button">Track live</button></div>';
+  html += '<div class="hist-detail' + (open ? '' : ' hidden') + '">' +
+    '<div class="moc-items">' + items + '</div>' +
+    '<div class="moc-item"><span>' + escapeHtml(o.packingLabel || '') + '</span><span>' + rs(o.packingCharge || 0) + '</span></div>' +
+    (o.couponDiscount ? '<div class="moc-item coupon-line"><span>Coupon ' + escapeHtml(o.couponCode || '') + ' saving</span><span>' + rs(o.couponDiscount) + '</span></div>' : '');
+  if (delivered) {
+    const r = o.rating;
+    const pick = histStarPick[o.id] || (r ? r.stars : 0);
+    html += '<div class="rate-block"><p class="rate-title">' + (r ? 'Your rating' : 'Rate your order') + '</p>' +
+      '<div class="star-row">' + [1, 2, 3, 4, 5].map(n =>
+        '<button type="button" class="star-btn' + (n <= pick ? ' on' : '') + '" data-star="' + n + '" data-star-order="' + o.id + '" aria-label="' + n + ' stars">★</button>').join('') + '</div>' +
+      (r && r.comment ? '<p class="rate-comment">' + escapeHtml(r.comment) + '</p>' : '') +
+      '<input type="text" class="rate-input" id="rateComment-' + o.id + '" placeholder="Say a few words (optional)" value="' + escapeHtml(histCommentDraft[o.id] !== undefined ? histCommentDraft[o.id] : (r ? (r.comment || '') : '')) + '">' +
+      '<button class="btn-ghost small" data-save-rating="' + o.id + '" type="button">' + (r ? 'Update rating' : 'Save rating') + '</button>' +
+      '<span class="hist-note" id="rateNote-' + o.id + '"></span></div>';
+    html += '<div class="hist-actions">' +
+      (googleReviewLink ? '<a class="btn-ghost small hist-link" href="' + escapeHtml(googleReviewLink) + '" target="_blank" rel="noopener">Rate us on Google</a>' : '') +
+      '<button class="btn-ghost small" data-support-open="refund" data-support-order="' + o.id + '" type="button">Ask refund</button>' +
+      '<button class="btn-ghost small" data-support-open="complaint" data-support-order="' + o.id + '" type="button">Add complaint</button>' +
+      '<button class="btn-ghost small" data-chat-open="' + o.id + '" type="button">Chat with kitchen</button></div>' +
+      '<div class="support-form hidden" id="supportForm-' + o.id + '">' +
+      '<p class="support-title" id="supportTitle-' + o.id + '"></p>' +
+      '<textarea id="supportText-' + o.id + '" rows="3" placeholder="Write what happened, the kitchen will read it here"></textarea>' +
+      '<button class="btn-gold small-gold" data-support-send="' + o.id + '" type="button">Send to the kitchen</button>' +
+      '<span class="hist-note" id="supportNote-' + o.id + '"></span></div>';
+    const cases = o.support || [];
+    if (cases.length) {
+      html += '<div class="case-list">' + cases.map(k =>
+        '<div class="case-row"><span>' + (k.type === 'refund' ? 'Refund request' : 'Complaint') + '</span>' +
+        '<span class="case-state ' + k.status + '">' + (k.status === 'resolved' ? 'Resolved' : 'Open') + '</span></div>').join('') + '</div>';
+    }
+    html += '<div class="chat-panel hidden" id="chatPanel-' + o.id + '">' +
+      '<p class="chat-invite">Please send a photo of your order so the kitchen can see exactly what you received.</p>' +
+      '<div class="chat-msgs" id="chatMsgs-' + o.id + '">' + chatMessagesHtml(o.chat) + '</div>' +
+      '<div class="chat-compose">' +
+      '<input type="text" id="chatText-' + o.id + '" placeholder="Write a message">' +
+      '<label class="chat-photo-btn" for="chatPhoto-' + o.id + '">Add photo</label>' +
+      '<input type="file" id="chatPhoto-' + o.id + '" accept="image/*" class="hidden" data-chat-photo="' + o.id + '">' +
+      '<button class="btn-gold small-gold" data-chat-send="' + o.id + '" type="button">Send</button></div>' +
+      '<img class="chat-draft hidden" id="chatDraft-' + o.id + '" alt="Photo ready to send">' +
+      '<span class="hist-note" id="chatNote-' + o.id + '"></span></div>';
+  }
+  html += '</div></div>';
+  return html;
+}
+/* A history card starts collapsed in its normal view. Tapping the
+ * card, or its 3 dots button, opens the detail in place; tapping
+ * again closes it. The toggle is done in place, never a repaint,
+ * so a half typed rating or chat message is never lost. */
+function toggleHistCard(id) {
+  id = String(id);
+  if (openHistIds.has(id)) openHistIds.delete(id); else openHistIds.add(id);
+  const card = document.querySelector('.my-order-card[data-hist="' + id + '"]');
+  if (!card) return;
+  const open = openHistIds.has(id);
+  const detail = card.querySelector('.hist-detail');
+  if (detail) detail.classList.toggle('hidden', !open);
+  card.classList.toggle('open', open);
+  const dots = card.querySelector('[data-hist-toggle]');
+  if (dots) dots.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+function renderCouponsStrip() {
+  const host = $('myCoupons');
+  if (!host) return;
+  const actives = historyData ? (historyData.coupons || []).filter(c => c.state === 'active') : [];
+  if (!actives.length) { host.innerHTML = ''; return; }
+  host.innerHTML = '<h3 class="packing-title">Your coupons</h3>' + actives.map(c =>
+    '<div class="my-coupon-card"><span class="coupon-code">' + escapeHtml(c.code) + '</span>' +
+    '<span class="coupon-what">' + (c.kind === 'percent' ? c.value + '% off' + (c.cap ? ' up to ' + rs(c.cap) : '') : rs(c.value) + ' off') + '</span>' +
+    '<span class="coupon-exp">Use by ' + histWhen(c.expiresAt) + '</span></div>').join('') +
+    '<p class="packing-sub">Add the code in the coupon box when you place your next order. Each coupon works once.</p>';
+}
+function renderHistory() {
+  if (!historyData) return;
+  renderCouponsStrip();
+  const orders = historyData.orders || [];
+  $('myOrdersList').innerHTML = orders.length
+    ? orders.map(historyCard).join('')
+    : '<p class="section-intro">No orders yet on this phone. Your orders will appear here once you place one.</p>';
+  if (openChatOrderId) {
+    const panel = $('chatPanel-' + openChatOrderId);
+    if (panel) panel.classList.remove('hidden');
+  }
+}
+async function refreshHistory(keepOpen) {
+  if (!authToken) return false;
+  try {
+    const res = await fetch('/api/orders/history', { headers: { 'x-desi-token': authToken } });
+    if (!res.ok) return false;
+    historyData = await res.json();
+    googleReviewLink = historyData.googleReviewLink || '';
+    if (keepOpen) renderHistory();
+    return true;
+  } catch (e) { return false; }
+}
 async function openMyOrders() {
+  $('ordersModal').classList.remove('hidden');
+  if (authToken && await refreshHistory(true)) return;
   const list = myOrders();
   $('myOrdersList').innerHTML = list.length
     ? list.map(o => myOrderCard(o, null)).join('')
     : '<p class="section-intro">No orders yet on this phone. Your orders will appear here once you place one.</p>';
-  $('ordersModal').classList.remove('hidden');
   if (!list.length || !customer || !customer.phone) return;
   const phone = String(customer.phone).replace(/\D/g, '');
   const live = await Promise.all(list.map(async o => {
@@ -961,7 +1104,163 @@ async function openMyOrders() {
   $('myOrdersList').innerHTML = list.map((o, i) => myOrderCard(o, live[i])).join('');
 }
 $('myOrdersBtn').addEventListener('click', openMyOrders);
-$('closeOrdersBtn').addEventListener('click', () => $('ordersModal').classList.add('hidden'));
+$('closeOrdersBtn').addEventListener('click', () => {
+  $('ordersModal').classList.add('hidden');
+  openChatOrderId = null;
+  if (chatPollTimer) { clearInterval(chatPollTimer); chatPollTimer = null; }
+});
+/* Chat polling: while one order chat is open, new messages from
+ * the kitchen are appended in place, never a full repaint, so a
+ * half typed message is never lost. */
+function startChatPoll(orderId) {
+  if (chatPollTimer) clearInterval(chatPollTimer);
+  chatPollTimer = setInterval(async () => {
+    if (!openChatOrderId || String(openChatOrderId) !== String(orderId)) return;
+    try {
+      const res = await fetch('/api/orders/' + encodeURIComponent(orderId) + '/chat', { headers: { 'x-desi-token': authToken } });
+      if (!res.ok) return;
+      const data = await res.json();
+      const host = $('chatMsgs-' + orderId);
+      if (!host) return;
+      const current = host.querySelectorAll('.chat-msg').length;
+      if (Array.isArray(data.messages) && data.messages.length !== current) {
+        host.innerHTML = chatMessagesHtml(data.messages);
+        host.scrollTop = host.scrollHeight;
+      }
+    } catch (e) { /* the next poll tries again */ }
+  }, 10000);
+}
+document.addEventListener('click', e => {
+  const dots = e.target.closest('[data-hist-toggle]');
+  if (dots) { toggleHistCard(dots.dataset.histToggle); return; }
+  if (e.target.closest('button, a, input, textarea, label, select')) return;
+  const card = e.target.closest('.my-order-card[data-hist]');
+  if (card && !e.target.closest('.hist-detail')) toggleHistCard(card.dataset.hist);
+});
+document.addEventListener('click', async e => {
+  const star = e.target.closest('[data-star]');
+  if (star) {
+    const oid = star.dataset.starOrder;
+    const typed = $('rateComment-' + oid);
+    if (typed) histCommentDraft[oid] = typed.value;
+    histStarPick[oid] = Number(star.dataset.star);
+    renderHistory();
+    return;
+  }
+  const saveRate = e.target.closest('[data-save-rating]');
+  if (saveRate) {
+    const id = saveRate.dataset.saveRating;
+    const note = $('rateNote-' + id);
+    const stars = histStarPick[id] || 0;
+    if (!stars) { if (note) note.textContent = 'Please tap the stars first.'; return; }
+    const comment = ($('rateComment-' + id) || {}).value || '';
+    try {
+      const res = await fetch('/api/orders/' + encodeURIComponent(id) + '/rate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken },
+        body: JSON.stringify({ stars, comment: comment.trim() })
+      });
+      const data = await res.json();
+      if (!res.ok) { if (note) note.textContent = data.error || 'Could not save the rating.'; return; }
+      delete histStarPick[id];
+      delete histCommentDraft[id];
+      await refreshHistory(true);
+    } catch (err) { if (note) note.textContent = 'Could not reach the outlet. Please try again.'; }
+    return;
+  }
+  const supOpen = e.target.closest('[data-support-open]');
+  if (supOpen) {
+    const id = supOpen.dataset.supportOrder;
+    const form = $('supportForm-' + id);
+    if (!form) return;
+    form.classList.remove('hidden');
+    form.dataset.type = supOpen.dataset.supportOpen;
+    const title = $('supportTitle-' + id);
+    if (title) title.textContent = supOpen.dataset.supportOpen === 'refund' ? 'Ask for a refund' : 'Add a complaint';
+    return;
+  }
+  const supSend = e.target.closest('[data-support-send]');
+  if (supSend) {
+    const id = supSend.dataset.supportSend;
+    const form = $('supportForm-' + id);
+    const note = $('supportNote-' + id);
+    const text = (($('supportText-' + id) || {}).value || '').trim();
+    if (!text) { if (note) note.textContent = 'Please write a few words first.'; return; }
+    try {
+      const res = await fetch('/api/orders/' + encodeURIComponent(id) + '/support', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken },
+        body: JSON.stringify({ type: form && form.dataset.type === 'refund' ? 'refund' : 'complaint', message: text })
+      });
+      const data = await res.json();
+      if (!res.ok) { if (note) note.textContent = data.error || 'Could not send it.'; return; }
+      await refreshHistory(true);
+      const fresh = $('supportNote-' + id);
+      if (fresh) fresh.textContent = 'Sent. The kitchen can see it now.';
+    } catch (err) { if (note) note.textContent = 'Could not reach the outlet. Please try again.'; }
+    return;
+  }
+  const chatOpen = e.target.closest('[data-chat-open]');
+  if (chatOpen) {
+    const id = chatOpen.dataset.chatOpen;
+    const panel = $('chatPanel-' + id);
+    if (!panel) return;
+    const opening = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !opening);
+    openChatOrderId = opening ? id : null;
+    if (opening) {
+      const host = $('chatMsgs-' + id);
+      if (host) host.scrollTop = host.scrollHeight;
+      startChatPoll(id);
+    } else if (chatPollTimer) { clearInterval(chatPollTimer); chatPollTimer = null; }
+    return;
+  }
+  const chatSend = e.target.closest('[data-chat-send]');
+  if (chatSend) {
+    const id = chatSend.dataset.chatSend;
+    const note = $('chatNote-' + id);
+    const text = (($('chatText-' + id) || {}).value || '').trim();
+    const photo = chatPhotoDraft[id] || '';
+    if (!text && !photo) { if (note) note.textContent = 'Write a message or add a photo first.'; return; }
+    try {
+      const res = await fetch('/api/orders/' + encodeURIComponent(id) + '/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken },
+        body: JSON.stringify({ text, photo })
+      });
+      const data = await res.json();
+      if (!res.ok) { if (note) note.textContent = data.error || 'Could not send the message.'; return; }
+      delete chatPhotoDraft[id];
+      const host = $('chatMsgs-' + id);
+      if (host && data.messages) { host.innerHTML = chatMessagesHtml(data.messages); host.scrollTop = host.scrollHeight; }
+      const input = $('chatText-' + id);
+      if (input) input.value = '';
+      const draft = $('chatDraft-' + id);
+      if (draft) { draft.classList.add('hidden'); draft.removeAttribute('src'); }
+      if (note) note.textContent = '';
+      refreshHistory(false).catch(() => {});
+    } catch (err) { if (note) note.textContent = 'Could not reach the outlet. Please try again.'; }
+  }
+});
+document.addEventListener('change', e => {
+  const input = e.target.closest('[data-chat-photo]');
+  if (!input) return;
+  const id = input.dataset.chatPhoto;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    const scale = Math.min(1, 720 / img.naturalWidth);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    chatPhotoDraft[id] = canvas.toDataURL('image/jpeg', 0.72);
+    URL.revokeObjectURL(url);
+    const draft = $('chatDraft-' + id);
+    if (draft) { draft.src = chatPhotoDraft[id]; draft.classList.remove('hidden'); }
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); const n = $('chatNote-' + id); if (n) n.textContent = 'That image could not be read.'; };
+  img.src = url;
+});
 
 /* ---------- cart and checkout ---------- */
 function cartEntries() {
@@ -1037,17 +1336,76 @@ function renderCheckout() {
     $('recoBox').innerHTML = '';
   }
   renderBill();
+  renderCouponApplied();
 }
+/* ---------- coupon at checkout ----------
+ * A coupon the kitchen gave this customer takes its saving off
+ * the bill total. The server checks the code again when the
+ * order is placed, so what shows here is a preview of exactly
+ * what the server will take off. */
+let appliedCoupon = null; // { code, kind, value, cap }
+function couponDiscountClient(items, pack) {
+  if (!appliedCoupon) return 0;
+  const total = items + pack;
+  if (!total) return 0;
+  if (appliedCoupon.kind === 'percent') {
+    let d = Math.floor(total * appliedCoupon.value / 100);
+    if (appliedCoupon.cap > 0) d = Math.min(d, appliedCoupon.cap);
+    return Math.min(d, total);
+  }
+  return Math.min(appliedCoupon.value, total);
+}
+function renderCouponApplied() {
+  const host = $('couponApplied');
+  if (!host) return;
+  if (!appliedCoupon) { host.innerHTML = ''; return; }
+  const saving = couponDiscountClient(itemsTotal(), packingCharge());
+  host.innerHTML = '<div class="coupon-chip"><span>Coupon ' + escapeHtml(appliedCoupon.code) + ' applied, you save ' + rs(saving) + '</span>' +
+    '<button class="btn-ghost small" id="couponRemoveBtn" type="button">Remove</button></div>';
+  const rm = $('couponRemoveBtn');
+  if (rm) rm.addEventListener('click', () => {
+    appliedCoupon = null;
+    $('couponInput').value = '';
+    $('couponMsg').textContent = '';
+    renderCouponApplied();
+    renderBill();
+  });
+}
+$('couponApplyBtn').addEventListener('click', async () => {
+  const code = $('couponInput').value.trim().toUpperCase();
+  $('couponMsg').textContent = '';
+  if (!code) { $('couponMsg').textContent = 'Please type your coupon code first.'; return; }
+  if (!authToken) { $('couponMsg').textContent = 'Please login first.'; return; }
+  $('couponApplyBtn').disabled = true;
+  try {
+    const res = await fetch('/api/coupons/check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken },
+      body: JSON.stringify({ code, amount: itemsTotal() + packingCharge() })
+    });
+    const data = await res.json();
+    if (!res.ok) { $('couponMsg').textContent = data.error || 'That coupon could not be applied.'; return; }
+    appliedCoupon = { code: data.coupon.code, kind: data.coupon.kind, value: data.coupon.value, cap: data.coupon.cap || 0 };
+    $('couponMsg').textContent = 'Coupon applied. Your saving is in the bill below.';
+    renderCouponApplied();
+    renderBill();
+  } catch (e) {
+    $('couponMsg').textContent = 'Could not reach the outlet. Please try again.';
+  } finally {
+    $('couponApplyBtn').disabled = false;
+  }
+});
 function renderBill() {
   const items = itemsTotal();
   const pack = packingCharge();
   const plated = platesItems().length;
+  const saving = couponDiscountClient(items, pack);
   $('billBox').innerHTML =
     '<div class="line-row"><span>Items total</span><span>' + rs(items) + '</span></div>' +
     '<div class="line-row"><span>Normal packing and delivery</span><span>' + rs(packingPrices.normalDelivery) + '</span></div>' +
     (plated ? '<div class="line-row"><span>Plates packing (' + plated + (plated === 1 ? ' item' : ' items') + ')</span><span>' + rs(packingPrices.platesPerItem * plated) + '</span></div>' : '') +
-    '<div class="line-row bill-total"><span>Total</span><span>' + rs(items + pack) + '</span></div>';
-  $('placeOrderBtn').textContent = 'Pay ' + rs(items + pack) + ' and confirm order';
+    (saving ? '<div class="line-row coupon-line"><span>Coupon ' + escapeHtml(appliedCoupon.code) + ' saving</span><span>' + rs(saving) + '</span></div>' : '') +
+    '<div class="line-row bill-total"><span>Total</span><span>' + rs(items + pack - saving) + '</span></div>';
+  $('placeOrderBtn').textContent = 'Pay ' + rs(items + pack - saving) + ' and confirm order';
 }
 /* ---------- checkout address choice ----------
  * At checkout the person picks where this order goes: one of the
@@ -1150,6 +1508,10 @@ function loadRazorpay() {
 }
 function finishPaidOrder(order, paidText) {
   pendingOrder = null;
+  appliedCoupon = null;
+  const ci = $('couponInput'); if (ci) ci.value = '';
+  const cm = $('couponMsg'); if (cm) cm.textContent = '';
+  renderCouponApplied();
   saveMyOrder(order.id, order.total, (order.items || []).map(i => i.dishId));
   refreshOrdersBadge().catch(() => {});
   cart.clear();
@@ -1221,6 +1583,7 @@ $('placeOrderBtn').addEventListener('click', async () => {
     items: entries.map(e => ({ dishId: e.dish.id, qty: e.qty })),
     packing: { type: 'peritem', platesItems: platesItems().map(e => e.dish.id) }
   };
+  if (appliedCoupon) payload.couponCode = appliedCoupon.code;
   $('placeOrderBtn').disabled = true;
   $('orderError').textContent = '';
   try {
@@ -1266,23 +1629,27 @@ async function loadSettings() {
 /* ---------- track your order ---------- */
 const TRACK_FLOW = ['Placed', 'Accepted', 'Preparing', 'Out for delivery', 'Delivered'];
 const TRACK_LABEL = {
-  'Placed': 'Order placed', 'Accepted': 'Food accepted', 'Preparing': 'Cooking',
-  'Out for delivery': 'Picked up', 'Delivered': 'Delivered'
+  'Placed': 'Accepted', 'Accepted': 'Cooking', 'Preparing': 'Cooking', 'Ready': 'Ready to be picked',
+  'Out for delivery': 'Picked', 'Delivered': 'Delivered'
 };
 /* The order stage as the customer sees it, in the PerfectManus
  * Demo card style: a short pill word, a banner title with a line
  * under it, and five progress segments that fill as food moves
  * accepted, cooking, picked and delivered. */
+/* The customer sees the same five stages the kitchen uses, with
+ * the same names: Accepted, Cooking, Ready to be picked, Picked,
+ * Delivered. The internal order steps map onto them here. */
 const STAGE_META = {
   'Payment pending': { pill: 'Waiting', title: 'Waiting for payment', sub: 'Pay online to confirm your order', seg: 0 },
-  'Placed': { pill: 'Received', title: 'Order placed', sub: 'We have sent it to the kitchen', seg: 1 },
-  'Accepted': { pill: 'Accepted', title: 'Food accepted', sub: 'The kitchen has accepted your order', seg: 2 },
-  'Preparing': { pill: 'Cooking', title: 'Cooking', sub: 'Your food is being cooked fresh', seg: 3 },
-  'Ready': { pill: 'Ready', title: 'Food ready', sub: 'Your food is ready. The delivery partner will pick it up shortly', seg: 4 },
-  'Out for delivery': { pill: 'On the way', title: 'Picked up', sub: 'Your order is on the way to you', seg: 5 },
-  'Delivered': { pill: 'Delivered', title: 'Delivered', sub: 'Enjoy your meal', seg: 6 },
+  'Placed': { pill: 'Accepted', title: 'Accepted', sub: 'The kitchen has your order', seg: 1 },
+  'Accepted': { pill: 'Cooking', title: 'Cooking', sub: 'Your food is being cooked fresh', seg: 2 },
+  'Preparing': { pill: 'Cooking', title: 'Cooking', sub: 'Your food is being cooked fresh', seg: 2 },
+  'Ready': { pill: 'Ready to be picked', title: 'Ready to be picked', sub: 'Your food is ready and waiting for the delivery partner', seg: 3 },
+  'Out for delivery': { pill: 'Picked', title: 'Picked', sub: 'Your order is on the way to you', seg: 4 },
+  'Delivered': { pill: 'Delivered', title: 'Delivered', sub: 'Enjoy your meal', seg: 5 },
   'Cancelled': { pill: 'Cancelled', title: 'Order cancelled', sub: 'The restaurant could not take this order', seg: 0 }
 };
+const STAGE_STEPS = ['Accepted', 'Cooking', 'Ready to be picked', 'Picked', 'Delivered'];
 function stageMeta(status) { return STAGE_META[status] || STAGE_META['Placed']; }
 const SCOOTY_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.8" cy="17.6" r="2.3"/><circle cx="18.4" cy="17.6" r="2.3"/><path d="M5.8 17.6h6.6M12.4 17.6l-1.7-5.4H8.4M10.7 12.2h3.2l2.2 3.6M13.9 12.2l1.9-5.6h2.1"/></svg>';
 /* The stage visual follows the journey Sam asked for: while
@@ -1308,10 +1675,75 @@ function stageVisual(status) {
 function stageBanner(o) {
   const m = stageMeta(o.status);
   let segs = '';
-  for (let i = 1; i <= 6; i++) segs += '<span class="seg' + (i <= m.seg ? ' on' : '') + '"></span>';
+  for (let i = 1; i <= 5; i++) segs += '<span class="seg' + (i <= m.seg ? ' on' : '') + '"></span>';
   return '<div class="stage-banner"><div class="stage-icon">' + stageVisual(o.status) +
     '</div><div class="stage-text"><div class="stage-title">' + m.title + '</div>' +
     '<div class="stage-sub">' + m.sub + '</div><div class="seg-bar">' + segs + '</div></div></div>';
+}
+/* The five stage tracker under the banner: every stage named,
+ * the ones passed filled, the current one marked. */
+function stageTracker(o) {
+  if (o.status === 'Cancelled' || o.status === 'Payment pending') return '';
+  const m = stageMeta(o.status);
+  return '<div class="stage-tracker">' + STAGE_STEPS.map((name, i) =>
+    '<div class="st-step' + (i + 1 < m.seg ? ' done' : i + 1 === m.seg ? ' current' : '') + '">' +
+    '<span class="st-dot"></span><span class="st-name">' + name + '</span></div>' +
+    (i < STAGE_STEPS.length - 1 ? '<div class="st-line' + (i + 1 < m.seg ? ' done' : '') + '"></div>' : '')
+  ).join('') + '</div>';
+}
+/* Once an order is delivered, the rating lives right here on the
+ * track view too, the same rating the history shows. */
+let trackRating = null; // the rating read from history for the tracked order
+let trackStarPick = 0;
+function trackRateBlock(o) {
+  if (o.status !== 'Delivered') return '';
+  const r = trackRating;
+  const pick = trackStarPick || (r ? r.stars : 0);
+  return '<div class="rate-block track-rate"><p class="rate-title">' + (r ? 'Your rating' : 'Rate your order') + '</p>' +
+    '<div class="star-row">' + [1, 2, 3, 4, 5].map(n =>
+      '<button type="button" class="star-btn' + (n <= pick ? ' on' : '') + '" onclick="window.__desiTrackStar(' + n + ')" aria-label="' + n + ' stars">★</button>').join('') + '</div>' +
+    '<input type="text" id="trackRateComment" placeholder="Say a few words (optional)" value="' + (r ? escapeHtml(r.comment || '') : '') + '">' +
+    '<button class="btn-ghost small" type="button" onclick="window.__desiTrackRateSave()">' + (r ? 'Update rating' : 'Save rating') + '</button>' +
+    '<span class="hist-note" id="trackRateNote"></span></div>';
+}
+window.__desiTrackStar = function (n) {
+  trackStarPick = n;
+  document.querySelectorAll('.track-rate .star-btn').forEach((b, i) => b.classList.toggle('on', i < n));
+};
+window.__desiTrackRateSave = async function () {
+  if (!currentTrack || !authToken) return;
+  const note = $('trackRateNote');
+  const stars = trackStarPick || (trackRating ? trackRating.stars : 0);
+  if (!stars) { if (note) note.textContent = 'Please tap the stars first.'; return; }
+  const comment = (($('trackRateComment') || {}).value || '').trim();
+  try {
+    const res = await fetch('/api/orders/' + encodeURIComponent(currentTrack.id) + '/rate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-desi-token': authToken },
+      body: JSON.stringify({ stars, comment })
+    });
+    const data = await res.json();
+    if (!res.ok) { if (note) note.textContent = data.error || 'Could not save the rating.'; return; }
+    trackRating = data.rating;
+    trackStarPick = 0;
+    if (note) note.textContent = 'Thanks, your rating is saved.';
+    refreshHistory(false).catch(() => {});
+  } catch (e) {
+    if (note) note.textContent = 'Could not reach the outlet. Please try again.';
+  }
+};
+async function loadTrackRating(orderId) {
+  trackRating = null;
+  trackStarPick = 0;
+  if (!authToken) return;
+  try {
+    const res = await fetch('/api/orders/history', { headers: { 'x-desi-token': authToken } });
+    if (!res.ok) return;
+    const data = await res.json();
+    historyData = data;
+    googleReviewLink = data.googleReviewLink || googleReviewLink;
+    const mine = (data.orders || []).find(o => String(o.id) === String(orderId));
+    if (mine) trackRating = mine.rating || null;
+  } catch (e) { /* the rating block simply starts empty */ }
 }
 /* Tracking opens from My Orders or the order success screen.
  * The phone is already logged in, so there is no order number
@@ -1321,10 +1753,15 @@ let currentTrack = null;
 function openTrack(orderId) {
   if (!orderId || !customer || !customer.phone) return;
   currentTrack = { id: String(orderId), phone: customer.phone };
+  lastTrackOrder = null;
   $('trackEmpty').classList.add('hidden');
   $('trackResult').innerHTML = '<div class="skel skel-banner"></div><div class="skel skel-map"></div><div class="skel skel-line"></div><div class="skel skel-line short"></div>';
   $('trackResult').classList.remove('hidden');
   $('trackModal').classList.remove('hidden');
+  loadTrackRating(orderId).then(() => {
+    const wrap = $('trackRateWrap');
+    if (wrap && lastTrackOrder && String(lastTrackOrder.id) === String(orderId)) wrap.innerHTML = trackRateBlock(lastTrackOrder);
+  }).catch(() => {});
   trackOrder();
 }
 function closeTrack() {
@@ -1388,7 +1825,7 @@ async function refreshOrdersBadge() {
   else badge.classList.add('hidden');
   const first = actives[0] || null;
   if (!first) { paintLivePill(null); return; }
-  const stageText = { 'Placed': 'Order placed', 'Accepted': 'Kitchen is cooking', 'Preparing': 'Kitchen is cooking', 'Ready': 'Food is ready', 'Out for delivery': 'Order on the way' }[first.status] || first.status;
+  const stageText = { 'Placed': 'Order accepted', 'Accepted': 'Kitchen is cooking', 'Preparing': 'Kitchen is cooking', 'Ready': 'Ready to be picked', 'Out for delivery': 'Order on the way' }[first.status] || first.status;
   let pillBadge = '';
   if (first.status === 'Out for delivery' && first.rider && first.rider.distanceMeters !== null && first.rider.distanceMeters !== undefined) {
     pillBadge = etaLabel(first.rider.distanceMeters).replace(/^About /, '').replace(/ left$/, '');
@@ -1397,6 +1834,40 @@ async function refreshOrdersBadge() {
 }
 setInterval(() => { refreshOrdersBadge().catch(() => {}); }, 30000);
 $('livePill').addEventListener('click', () => { if (livePillOrderId) openTrack(livePillOrderId); });
+/* Auto refresh, in place: the silent polls never repaint the
+ * whole track view. When the stage itself moves, one full paint
+ * is right; while the stage stays the same, only the values that
+ * moved are written: the time left, the distance, the updated
+ * line and the rider pin gliding on the map. The home pill rides
+ * the same idea: its text is rewritten, the pill itself stays. */
+let lastTrackOrder = null;
+function updateTrackInPlace(o) {
+  window.__desiGlideFrom = null;
+  if (lastTrackRider && String(lastTrackRider.orderId) === String(o.id) && o.rider && o.rider.lat !== null && o.rider.lat !== undefined) {
+    if (lastTrackRider.lat !== o.rider.lat || lastTrackRider.lng !== o.rider.lng) {
+      window.__desiGlideFrom = { lat: lastTrackRider.lat, lng: lastTrackRider.lng };
+    }
+  }
+  if (o.rider && o.rider.lat !== null && o.rider.lat !== undefined) {
+    lastTrackRider = { orderId: o.id, lat: o.rider.lat, lng: o.rider.lng };
+  }
+  if (o.rider && o.rider.sharing) {
+    const etaEl = $('riderEta');
+    if (etaEl) etaEl.textContent = etaLabel(o.rider.distanceMeters);
+    const distEl = $('riderDist');
+    if (distEl) distEl.textContent = fmtDistance(o.rider.distanceMeters);
+    const upd = document.querySelector('#trackResult .rider-updated');
+    if (upd) upd.textContent = 'Location updated ' + agoLabel(o.rider.updatedAt) + '. This page refreshes on its own.';
+    const map = $('trackMap');
+    if (map && o.rider.lat !== null && o.rider.lat !== undefined) {
+      map.dataset.rlat = o.rider.lat;
+      map.dataset.rlng = o.rider.lng;
+      if (o.point) { map.dataset.hlat = o.point.lat; map.dataset.hlng = o.point.lng; }
+      requestAnimationFrame(paintTrackMap);
+    }
+  }
+  manageTrackTimer(o.status);
+}
 async function trackOrder(silent) {
   if (!currentTrack) return;
   const id = currentTrack.id;
@@ -1409,7 +1880,16 @@ async function trackOrder(silent) {
     const res = await fetch('/api/track?order=' + encodeURIComponent(id) + '&phone=' + encodeURIComponent(phone));
     const data = await res.json();
     if (!res.ok) { if (!silent) $('trackError').textContent = data.error || 'Order not found.'; return; }
-    renderTrack(data.order);
+    const o = data.order;
+    const sameStage = silent && lastTrackOrder && String(lastTrackOrder.id) === String(o.id) &&
+      lastTrackOrder.status === o.status &&
+      (!!lastTrackOrder.rider) === (!!o.rider) &&
+      (!lastTrackOrder.rider || lastTrackOrder.rider.sharing === (o.rider && o.rider.sharing)) &&
+      !!document.getElementById('trackRefreshBtn');
+    if (sameStage) updateTrackInPlace(o);
+    else renderTrack(o);
+    lastTrackOrder = o;
+    if (sameStage) refreshOrdersBadge().catch(() => {});
   } catch (e) {
     if (!silent) $('trackError').textContent = 'Could not reach the outlet. Please try again.';
   }
@@ -1621,8 +2101,8 @@ function riderBlock(o) {
   const partnerLine = partnerName ? '<span class="rider-partner">Delivery partner: ' + escapeHtml(partnerName) + '</span>' : '';
   if (!r.sharing) {
     return '<div class="rider-sheet flat"><div class="rider-sheet-top"><span class="scooty-badge big">' + SCOOTY_SVG + '</span>' +
-      '<span class="rider-head"><span class="rider-title">Picked up</span>' + partnerLine +
-      '<span class="rider-stage">Your food is ready and your delivery partner has picked it up.</span></span>' + callBtn(o) + '</div>' +
+      '<span class="rider-head"><span class="rider-title">Picked</span>' + partnerLine +
+      '<span class="rider-stage">Your delivery partner has picked your order and is on the way.</span></span>' + callBtn(o) + '</div>' +
       '<p class="rider-updated">Live location starts in a moment. This page refreshes on its own.</p>' + tipRow(o) + '</div>';
   }
   const stageLine = r.stage === 'reached'
@@ -1667,11 +2147,13 @@ function renderTrack(o) {
     '<div class="line-row"><span>' + escapeHtml(i.name) + ' <small>× ' + i.qty + '</small></span><span>' + rs(i.lineTotal) + '</span></div>').join('');
   $('trackResult').innerHTML =
     '<div class="track-status-line">Order #' + o.id + '</div>' +
-    stageBanner(o) +
+    stageBanner(o) + stageTracker(o) +
     (o.status === 'Cancelled' ? '<div class="cancel-note">Reason: ' + escapeHtml(o.cancelReason || 'The kitchen could not take this order') + '</div>' : '') +
     tripProgress(o) + riderBlock(o) + lines +
     '<div class="line-row"><span>' + escapeHtml(o.packingLabel) + '</span><span>' + rs(o.packingCharge) + '</span></div>' +
+    (o.couponDiscount ? '<div class="line-row coupon-line"><span>Coupon ' + escapeHtml(o.couponCode || '') + ' saving</span><span>' + rs(o.couponDiscount) + '</span></div>' : '') +
     '<div class="line-row bill-total"><span>Total</span><span>' + rs(o.total) + '</span></div>' +
+    '<div id="trackRateWrap">' + trackRateBlock(o) + '</div>' +
     '<button class="btn-ghost" id="trackRefreshBtn" type="button">Refresh status</button>';
   $('trackResult').classList.remove('hidden');
   $('trackRefreshBtn').addEventListener('click', () => trackOrder());

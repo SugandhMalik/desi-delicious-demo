@@ -6,7 +6,7 @@
 <title>Desi And Delicious, Staff</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600;1,9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/staff.css">
 </head>
 <body>
@@ -70,7 +70,7 @@
       </div>
       <div class="dash-card">
         <div class="dash-head"><h3>Guest reviews</h3></div>
-        <p class="empty-note">No guest reviews yet.</p>
+        <div id="guestReviews"><p class="empty-note">No guest reviews yet.</p></div>
       </div>
       <h2 class="sub-title">Orders by status</h2>
       <div id="statusCounts"></div>
@@ -111,6 +111,17 @@
       <div id="menuList"></div>
     </section>
 
+    <section id="tab-support" class="hidden">
+      <div class="section-head">
+        <h2>Support</h2>
+        <button class="btn-ghost" id="refreshSupportBtn" type="button">Refresh</button>
+      </div>
+      <p class="dim">Refund requests and complaints from customers, with the order chat and its photos. Reply here, give a coupon when you want to make it right, and mark the case resolved when it is done.</p>
+      <div id="supportList"></div>
+      <h2 class="sub-title">Coupons given</h2>
+      <div id="couponList"></div>
+    </section>
+
     <section id="tab-settings" class="hidden">
       <div class="section-head">
         <h2>Outlet settings</h2>
@@ -130,6 +141,10 @@
         <label>Location line
           <input id="sLocationLine" type="text" maxlength="80">
         </label>
+        <label>Google review link
+          <input id="sReviewLink" type="text" maxlength="300" placeholder="Paste the Google review link for this outlet">
+        </label>
+        <p class="dim">When this link is saved, a Rate us on Google button shows on delivered orders in the customer order history. Leave it empty and the button stays hidden.</p>
         <label>Delivery number 1 (shown to customers)
           <input id="sPhone1" type="tel" maxlength="20">
         </label>

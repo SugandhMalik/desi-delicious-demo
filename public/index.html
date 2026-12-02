@@ -141,6 +141,14 @@
       <span class="loc-status" id="coLocStatus">Your location also lets you follow your rider live.</span>
     </div>
     <div id="billBox" class="bill-box"></div>
+    <h3 class="packing-title">Have a coupon?</h3>
+    <p class="packing-sub">Add a coupon code the kitchen gave you and the saving comes off your bill.</p>
+    <div class="coupon-row">
+      <input id="couponInput" type="text" placeholder="Coupon code" autocomplete="off">
+      <button class="btn-ghost" id="couponApplyBtn" type="button">Apply</button>
+    </div>
+    <div id="couponApplied"></div>
+    <p class="coupon-msg" id="couponMsg"></p>
     <p class="form-error" id="orderError"></p>
     <button class="btn-gold wide" id="placeOrderBtn" type="button">Confirm order</button>
   </div>
@@ -163,6 +171,7 @@
       <h2>My Orders</h2>
       <button class="btn-ghost small" id="closeOrdersBtn" type="button">Close</button>
     </div>
+    <div id="myCoupons"></div>
     <div id="myOrdersList"></div>
   </div>
 </div>
