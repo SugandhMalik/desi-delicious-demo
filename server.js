@@ -32,15 +32,17 @@ const DATABASE_URL = process.env.DATABASE_URL || '';
 
 const ROLES = { '2345': 'kitchen', '1234': 'owner' };
 const ORDER_FLOW = ['Placed', 'Accepted', 'Preparing', 'Ready', 'Out for delivery', 'Delivered'];
-/* Words the customer sees for each staff status, in Sam's terms:
- * the restaurant accepts, then the delivery guy picks up. */
+/* Words the customer sees for each staff status. Both sides use
+ * the same five stage names Sam settled on: Accepted, Cooking,
+ * Ready to be picked, Picked, Delivered. The internal flow keeps
+ * its own step names; only the labels change. */
 const CUSTOMER_STATUS_LABEL = {
   'Payment pending': 'Waiting for payment',
-  'Placed': 'Order placed',
-  'Accepted': 'Food accepted',
+  'Placed': 'Accepted',
+  'Accepted': 'Cooking',
   'Preparing': 'Cooking',
-  'Ready': 'Ready',
-  'Out for delivery': 'Picked up',
+  'Ready': 'Ready to be picked',
+  'Out for delivery': 'Picked',
   'Delivered': 'Delivered',
   'Cancelled': 'Cancelled'
 };
@@ -68,7 +70,8 @@ function defaultSettings() {
       polythene: PACKING.polythene.charge, platesPerPlate: PACKING.plates.perPlate
     },
     deliveryPerson: { name: '', whatsapp: '' },
-    deliveryTeam: []
+    deliveryTeam: [],
+    googleReviewLink: ''
   };
 }
 
@@ -192,7 +195,7 @@ function seedState() {
     { id: 'coffee', name: 'Coffee', category: 'Drinks', price: 30, start: 0, end: 1439, on: true, img: 'cold-coffee.jpg',
       recipe: [ { ing: 'milk', qty: 80 }, { ing: 'sugar', qty: 10 }, { ing: 'coffee-powder', qty: 5 } ] }
   ];
-  return { dishes, ingredients, orders: [], consumption: [], customers: [], nextOrderId: 1001, settings: defaultSettings() };
+  return { dishes, ingredients, orders: [], consumption: [], customers: [], supportCases: [], coupons: [], nextOrderId: 1001, settings: defaultSettings() };
 }
 
 /* ---------------- state and persistence ----------------
@@ -226,6 +229,9 @@ function normalizeState(parsed) {
   for (const c of parsed.customers) if (!Array.isArray(c.addresses)) c.addresses = [];
   if (!Array.isArray(parsed.orders)) parsed.orders = [];
   if (!Array.isArray(parsed.consumption)) parsed.consumption = [];
+  if (!Array.isArray(parsed.supportCases)) parsed.supportCases = [];
+  if (!Array.isArray(parsed.coupons)) parsed.coupons = [];
+  if (typeof parsed.settings.googleReviewLink !== 'string') parsed.settings.googleReviewLink = '';
   if (typeof parsed.nextOrderId !== 'number') parsed.nextOrderId = 1001;
   return parsed;
 }
@@ -539,6 +545,259 @@ function selectAddress(req, res, id) {
   return sendJson(res, 200, { customer: customerPayload(customer) });
 }
 
+/* ---------------- support, ratings, chat and coupons ----------------
+ * Every order carries an optional customer rating and one chat
+ * thread with the kitchen. Refund and complaint requests become
+ * support cases the staff work from the Support tab. From a case
+ * the kitchen can give that customer a coupon: a flat Rs amount
+ * off or a percent off with an optional cap, tied to the
+ * customer's mobile number, valid for exactly 30 days from the
+ * day it is given, and usable once. The discount lands on the
+ * bill total at checkout and the coupon is marked used when the
+ * order is paid and confirmed. */
+let caseSeq = 0;
+function newCaseId() { return 'c' + Date.now().toString(36) + (caseSeq++).toString(36); }
+function newCouponCode() {
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  let code = '';
+  do {
+    code = 'DESI';
+    const bytes = crypto.randomBytes(6);
+    for (let i = 0; i < 6; i++) code += alphabet[bytes[i] % alphabet.length];
+  } while (state.coupons.some(c => c.code === code));
+  return code;
+}
+function phoneKey(v) { return String(v || '').replace(/\D/g, '').slice(-10); }
+function ownOrder(req, id) {
+  const customer = customerByToken(req);
+  if (!customer) return { error: 401 };
+  const order = state.orders.find(o => o.id === Number(id));
+  if (!order || phoneKey(order.customer.phone) !== phoneKey(customer.phone)) return { error: 404 };
+  return { customer, order };
+}
+function couponState(c, nowMs) {
+  if (c.usedAt) return 'used';
+  if ((nowMs || Date.now()) > new Date(c.expiresAt).getTime()) return 'expired';
+  return 'active';
+}
+function couponView(c) {
+  return {
+    code: c.code, kind: c.kind, value: c.value, cap: c.cap || 0,
+    issuedAt: c.issuedAt, expiresAt: c.expiresAt,
+    state: couponState(c), usedOrderId: c.usedOrderId || null
+  };
+}
+function couponDiscountFor(c, amount) {
+  const total = Math.max(0, Math.round(Number(amount) || 0));
+  if (!total) return 0;
+  if (c.kind === 'percent') {
+    let d = Math.floor(total * c.value / 100);
+    if (c.cap > 0) d = Math.min(d, c.cap);
+    return Math.min(d, total);
+  }
+  return Math.min(c.value, total);
+}
+function couponForUse(code, phone) {
+  const c = state.coupons.find(x => x.code === String(code || '').trim().toUpperCase());
+  if (!c) return { error: 'That coupon code was not found. Please check and try again.' };
+  if (phoneKey(c.phone) !== phoneKey(phone)) return { error: 'This coupon belongs to another customer.' };
+  if (c.usedAt) return { error: 'This coupon has already been used.' };
+  if (Date.now() > new Date(c.expiresAt).getTime()) return { error: 'This coupon has expired.' };
+  return { coupon: c };
+}
+function markCouponUsed(order) {
+  if (!order.couponCode) return;
+  const c = state.coupons.find(x => x.code === order.couponCode);
+  if (c && !c.usedAt) {
+    c.usedAt = new Date().toISOString();
+    c.usedOrderId = order.id;
+  }
+}
+function validPhoto(v) {
+  return typeof v === 'string' && v.startsWith('data:image/') && v.length <= 500000;
+}
+
+/* Full order history for the logged in phone, newest first, with
+ * the rating, support cases and chat riding on each order, plus
+ * the customer's coupons and the outlet Google review link. */
+function customerHistory(req, res) {
+  const customer = customerByToken(req);
+  if (!customer) return sendJson(res, 401, { error: 'Please login first' });
+  const phone = phoneKey(customer.phone);
+  const orders = state.orders
+    .filter(o => phoneKey(o.customer.phone) === phone)
+    .slice().reverse().map(o => ({
+      id: o.id, status: o.status, statusLabel: CUSTOMER_STATUS_LABEL[o.status] || o.status,
+      items: o.items, itemsTotal: o.itemsTotal, packingLabel: o.packingLabel, packingCharge: o.packingCharge,
+      couponCode: o.couponCode || null, couponDiscount: o.couponDiscount || 0,
+      total: o.total, placedAt: o.placedAt, paymentStatus: o.paymentStatus || 'paid',
+      cancelReason: o.cancelReason || null, tip: o.tip || 0,
+      rating: o.rating || null,
+      chat: Array.isArray(o.chat) ? o.chat : [],
+      support: state.supportCases.filter(k => k.orderId === o.id).map(k => ({
+        id: k.id, type: k.type, message: k.message, status: k.status, createdAt: k.createdAt
+      }))
+    }));
+  const coupons = state.coupons.filter(c => phoneKey(c.phone) === phone).slice().reverse().map(couponView);
+  return sendJson(res, 200, { orders, coupons, googleReviewLink: state.settings.googleReviewLink || '' });
+}
+async function rateOrder(req, res, id) {
+  const found = ownOrder(req, id);
+  if (found.error === 401) return sendJson(res, 401, { error: 'Please login first' });
+  if (found.error) return sendJson(res, 404, { error: 'Order not found' });
+  const order = found.order;
+  if (order.status !== 'Delivered') return sendJson(res, 400, { error: 'You can rate an order once it is delivered' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const stars = parseInt(body.stars, 10);
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) return sendJson(res, 400, { error: 'Please pick a rating from 1 to 5 stars' });
+  const comment = String(body.comment || '').trim().slice(0, 200);
+  order.rating = { stars, comment, at: new Date().toISOString() };
+  saveState();
+  return sendJson(res, 200, { ok: true, rating: order.rating });
+}
+async function createSupportCase(req, res, id) {
+  const found = ownOrder(req, id);
+  if (found.error === 401) return sendJson(res, 401, { error: 'Please login first' });
+  if (found.error) return sendJson(res, 404, { error: 'Order not found' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const type = body.type === 'refund' ? 'refund' : body.type === 'complaint' ? 'complaint' : null;
+  if (!type) return sendJson(res, 400, { error: 'Please choose what this is about' });
+  const message = String(body.message || '').trim().slice(0, 300);
+  if (!message) return sendJson(res, 400, { error: 'Please write a few words so the kitchen can help' });
+  const kase = {
+    id: newCaseId(), orderId: found.order.id,
+    phone: found.customer.phone, customerName: found.customer.name,
+    type, message, status: 'open',
+    createdAt: new Date().toISOString(), resolvedAt: null
+  };
+  state.supportCases.push(kase);
+  saveState();
+  return sendJson(res, 201, { supportCase: kase });
+}
+function orderChat(req, res, id) {
+  const found = ownOrder(req, id);
+  if (found.error === 401) return sendJson(res, 401, { error: 'Please login first' });
+  if (found.error) return sendJson(res, 404, { error: 'Order not found' });
+  return sendJson(res, 200, { messages: Array.isArray(found.order.chat) ? found.order.chat : [] });
+}
+async function postChatMessage(req, res, id) {
+  const found = ownOrder(req, id);
+  if (found.error === 401) return sendJson(res, 401, { error: 'Please login first' });
+  if (found.error) return sendJson(res, 404, { error: 'Order not found' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const text = String(body.text || '').trim().slice(0, 500);
+  let photo = '';
+  if (body.photo !== undefined && body.photo !== null && body.photo !== '') {
+    if (!validPhoto(body.photo)) return sendJson(res, 400, { error: 'That photo is too large. Please pick a smaller one.' });
+    photo = body.photo;
+  }
+  if (!text && !photo) return sendJson(res, 400, { error: 'Please write a message or add a photo' });
+  const order = found.order;
+  if (!Array.isArray(order.chat)) order.chat = [];
+  const msg = { from: 'customer', text, photo, at: new Date().toISOString() };
+  order.chat.push(msg);
+  saveState();
+  return sendJson(res, 201, { message: msg, messages: order.chat });
+}
+async function checkCoupon(req, res) {
+  const customer = customerByToken(req);
+  if (!customer) return sendJson(res, 401, { error: 'Please login first' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const found = couponForUse(body.code, customer.phone);
+  if (found.error) return sendJson(res, 400, { error: found.error });
+  const discount = couponDiscountFor(found.coupon, body.amount);
+  return sendJson(res, 200, { coupon: couponView(found.coupon), discount });
+}
+
+/* ---------------- delivery partner side ----------------
+ * The partner signs in with the mobile number the owner saved
+ * for them in the delivery team settings. There is no separate
+ * account system: the team list is the register, and a session
+ * token is issued in memory when the number matches it.
+ * The partner picks orders himself by order ID: tapping Picked
+ * on a Ready order assigns it to him and moves it to the Picked
+ * stage, the same order record the kitchen and the customer
+ * watch, so all three sides always agree.
+ * Privacy runs both ways. Before pickup the partner sees only
+ * the order ID, the items and the area, never the customer
+ * number or address. After he picks, he sees what he needs to
+ * deliver. Once he marks the order Delivered it leaves his list
+ * completely, so the customer number is gone from his view. */
+const partnerSessions = new Map();
+function partnerByToken(req) {
+  const token = String(req.headers['x-desi-partner'] || '');
+  if (!token) return null;
+  return partnerSessions.get(token) || null;
+}
+async function partnerLogin(req, res) {
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const phone = phoneKey(body.phone);
+  if (phone.length !== 10) return sendJson(res, 400, { error: 'Please add a valid 10 digit mobile number' });
+  const member = deliveryTeamOf(state.settings).find(p => phoneKey(p.whatsapp) === phone);
+  if (!member) return sendJson(res, 400, { error: 'This number is not in the delivery team. Please ask the owner to add it in the outlet settings.' });
+  const token = newToken();
+  partnerSessions.set(token, { name: member.name || '', phone });
+  return sendJson(res, 200, { token, partner: { name: member.name || '', phone } });
+}
+function partnerMe(req, res) {
+  const partner = partnerByToken(req);
+  if (!partner) return sendJson(res, 401, { error: 'Please sign in first' });
+  return sendJson(res, 200, { partner });
+}
+function partnerOrders(req, res) {
+  const partner = partnerByToken(req);
+  if (!partner) return sendJson(res, 401, { error: 'Please sign in first' });
+  const mine = [];
+  const ready = [];
+  for (const o of state.orders) {
+    if (o.status === 'Ready') {
+      ready.push({
+        id: o.id, stage: 'Ready to be picked', items: o.items,
+        area: o.customer.area, packingLabel: o.packingLabel, placedAt: o.placedAt
+      });
+    } else if (o.status === 'Out for delivery' && o.deliveryPerson && phoneKey(o.deliveryPerson.whatsapp) === phoneKey(partner.phone)) {
+      mine.push({
+        id: o.id, stage: 'Picked', items: o.items,
+        area: o.customer.area, address: o.customer.address,
+        customerName: o.customer.name, customerPhone: o.customer.phone,
+        packingLabel: o.packingLabel, placedAt: o.placedAt,
+        point: validLatLng(o.customer.lat, o.customer.lng) ? { lat: o.customer.lat, lng: o.customer.lng } : null
+      });
+    }
+  }
+  ready.reverse();
+  return sendJson(res, 200, { partner: { name: partner.name, phone: partner.phone }, orders: [...mine.reverse(), ...ready] });
+}
+async function partnerPick(req, res, id) {
+  const partner = partnerByToken(req);
+  if (!partner) return sendJson(res, 401, { error: 'Please sign in first' });
+  const order = state.orders.find(o => o.id === Number(id));
+  if (!order) return sendJson(res, 404, { error: 'Order not found' });
+  if (order.status !== 'Ready') return sendJson(res, 400, { error: 'This order is not ready to be picked' });
+  order.deliveryPerson = { name: partner.name, whatsapp: partner.phone };
+  order.status = 'Out for delivery';
+  saveState();
+  return sendJson(res, 200, { ok: true, order: { id: order.id, stage: 'Picked' } });
+}
+async function partnerDelivered(req, res, id) {
+  const partner = partnerByToken(req);
+  if (!partner) return sendJson(res, 401, { error: 'Please sign in first' });
+  const order = state.orders.find(o => o.id === Number(id));
+  if (!order) return sendJson(res, 404, { error: 'Order not found' });
+  if (order.status !== 'Out for delivery' || !order.deliveryPerson || phoneKey(order.deliveryPerson.whatsapp) !== phoneKey(partner.phone)) {
+    return sendJson(res, 400, { error: 'Only the partner who picked this order can mark it delivered' });
+  }
+  order.status = 'Delivered';
+  order.rider = null;
+  saveState();
+  return sendJson(res, 200, { ok: true, order: { id: order.id, stage: 'Delivered' } });
+}
+
 /* ---------------- place search proxies ----------------
  * Search, reverse geocoding and nearby places all go through
  * this server, the same pattern as the map tiles and the road
@@ -707,6 +966,7 @@ async function demoPayOrder(req, res, id) {
   order.paymentStatus = 'paid';
   order.paymentMethod = 'Demo payment';
   order.status = 'Placed';
+  markCouponUsed(order);
   applyInventory(order);
   saveState();
   return sendJson(res, 200, { ok: true, order });
@@ -729,6 +989,7 @@ async function verifyOrderPayment(req, res, id) {
     order.paymentStatus = 'paid';
     order.rzpPaymentId = paymentId;
     order.status = 'Placed';
+    markCouponUsed(order);
     applyInventory(order);
     saveState();
   }
@@ -756,6 +1017,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=u
 function serveStatic(req, res, pathname) {
   let rel = pathname === '/' ? '/index.html' : pathname;
   if (rel === '/kitchen') rel = '/kitchen.html';
+  if (rel === '/partner') rel = '/partner.html';
   const file = path.join(PUBLIC, path.normalize(rel));
   if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end('forbidden'); }
   fs.readFile(file, (err, buf) => {
@@ -857,14 +1119,25 @@ async function placeOrder(req, res) {
   const custLat = Number(c.lat), custLng = Number(c.lng);
   const hasPoint = validLatLng(custLat, custLng);
 
-  const total = itemsTotal + packingCharge; // delivery is inside the packing charge
+  /* An optional coupon from the kitchen: checked against the
+   * ordering phone, unused and inside its 30 days, and taken off
+   * the bill total. It is marked used only when the order is paid
+   * and confirmed, so an unpaid order never burns a coupon. */
+  let couponCode = null, couponDiscount = 0;
+  if (body.couponCode) {
+    const found = couponForUse(body.couponCode, phone);
+    if (found.error) return sendJson(res, 400, { error: found.error });
+    couponDiscount = couponDiscountFor(found.coupon, itemsTotal + packingCharge);
+    if (couponDiscount <= 0) return sendJson(res, 400, { error: 'This coupon does not apply to this order.' });
+    couponCode = found.coupon.code;
+  }
   const order = {
     id: state.nextOrderId++,
     customer: { name, phone, address, area, lat: hasPoint ? custLat : null, lng: hasPoint ? custLng : null },
     rider: null,
     items: lines,
     itemsTotal, packingType: pk.type, plates, packingLabel, packingCharge,
-    deliveryCharge: 0, total,
+    deliveryCharge: 0, couponCode, couponDiscount, total: itemsTotal + packingCharge - couponDiscount,
     /* The customer pays to confirm: until the Razorpay signature
      * verifies, the order waits at Payment pending, outside the
      * kitchen flow, and no stock is deducted. */
@@ -919,6 +1192,7 @@ function publicSettings() {
   return {
     outletName: s.outletName, tagline: s.tagline, mealsLine: s.mealsLine,
     locationLine: s.locationLine, deliveryPhones: s.deliveryPhones,
+    googleReviewLink: s.googleReviewLink || '',
     packing: {
       normalDelivery: s.packing.normalDelivery, platesDelivery: s.packing.platesDelivery,
       polythene: s.packing.polythene, platesPerPlate: s.packing.platesPerPlate
@@ -958,14 +1232,21 @@ function trackOrder(req, res, url) {
     order: {
       id: order.id, status: order.status, statusLabel: CUSTOMER_STATUS_LABEL[order.status] || order.status, items: order.items,
       packingLabel: order.packingLabel, packingCharge: order.packingCharge,
+      couponCode: order.couponCode || null, couponDiscount: order.couponDiscount || 0,
       paymentStatus: order.paymentStatus || 'paid',
       cancelReason: order.cancelReason || null,
       total: order.total, placedAt: order.placedAt, rider,
-      deliveryPerson: order.deliveryPerson ? {
-        name: order.deliveryPerson.name,
-        whatsapp: (order.status === 'Ready' || order.status === 'Out for delivery') ? (order.deliveryPerson.whatsapp || '') : ''
-      } : null,
       tip: order.tip || 0,
+      /* Privacy: the partner name and number reach the customer
+       * only once the partner has picked the food. At Ready and
+       * every earlier stage nothing about the partner is shown. */
+      deliveryPerson: order.status === 'Out for delivery' && order.deliveryPerson ? {
+        name: order.deliveryPerson.name,
+        whatsapp: order.deliveryPerson.whatsapp || ''
+      } : order.status === 'Delivered' && order.deliveryPerson ? {
+        name: order.deliveryPerson.name,
+        whatsapp: ''
+      } : null,
       point: validLatLng(order.customer.lat, order.customer.lng) ? { lat: order.customer.lat, lng: order.customer.lng } : null
     }
   });
@@ -1080,9 +1361,17 @@ function staffDashboard(res) {
     id: o.id, customer: o.customer ? o.customer.name : '', status: o.status, total: o.total, placedAt: o.placedAt
   }));
 
+  /* Guest reviews are the real ratings customers leave on their
+   * delivered orders in their history. Nothing is seeded: with no
+   * ratings yet the block honestly stays empty. */
+  const reviews = state.orders.filter(o => o.rating && o.rating.stars).slice().reverse().slice(0, 10).map(o => ({
+    orderId: o.id, stars: o.rating.stars, comment: o.rating.comment || '',
+    customer: o.customer ? o.customer.name : '', at: o.rating.at || o.placedAt
+  }));
+
   return sendJson(res, 200, {
     dateIST: today, ordersToday: todays.length, salesToday, averageBill, liveOrders,
-    byStatus, lowStock, periods, topDishes, recentOrders
+    byStatus, lowStock, periods, topDishes, recentOrders, reviews
   });
 }
 async function staffSaveSettings(req, res) {
@@ -1098,6 +1387,11 @@ async function staffSaveSettings(req, res) {
   if (body.tagline !== undefined) s.tagline = cleanLine(body.tagline, 80);
   if (body.mealsLine !== undefined) s.mealsLine = cleanLine(body.mealsLine, 80);
   if (body.locationLine !== undefined) s.locationLine = cleanLine(body.locationLine, 80);
+  if (body.googleReviewLink !== undefined) {
+    const v = cleanLine(body.googleReviewLink, 300);
+    if (v && !/^https?:\/\//i.test(v)) return sendJson(res, 400, { error: 'The Google review link should start with https' });
+    s.googleReviewLink = v;
+  }
   if (body.deliveryPhones !== undefined) {
     if (!Array.isArray(body.deliveryPhones)) return sendJson(res, 400, { error: 'Delivery numbers look wrong' });
     const phones = body.deliveryPhones.map(v => cleanLine(v, 20)).filter(Boolean);
@@ -1254,6 +1548,82 @@ function staffMenu(res) {
     dishes: state.dishes.map(d => ({ ...d, startHHMM: toHHMM(d.start), endHHMM: toHHMM(d.end) }))
   });
 }
+
+/* ---------------- staff support ----------------
+ * The Support tab works every case: the request itself, the
+ * order's chat thread with its photos, a reply box, the coupon
+ * the kitchen can give this customer, and a resolve button.
+ * Coupons already given ride along so the team can see what is
+ * still active, used or expired. */
+function staffSupport(res) {
+  const cases = state.supportCases.slice().reverse().map(k => {
+    const order = state.orders.find(o => o.id === k.orderId);
+    return {
+      ...k,
+      chat: order && Array.isArray(order.chat) ? order.chat : [],
+      orderStatus: order ? order.status : '',
+      orderTotal: order ? order.total : 0
+    };
+  });
+  const coupons = state.coupons.slice().reverse().map(c => ({ ...c, state: couponState(c) }));
+  return sendJson(res, 200, { cases, coupons });
+}
+async function staffResolveCase(req, res, id) {
+  const kase = state.supportCases.find(k => k.id === id);
+  if (!kase) return sendJson(res, 404, { error: 'Support case not found' });
+  if (kase.status !== 'resolved') {
+    kase.status = 'resolved';
+    kase.resolvedAt = new Date().toISOString();
+    saveState();
+  }
+  return sendJson(res, 200, { supportCase: kase });
+}
+async function staffReplyCase(req, res, id) {
+  const kase = state.supportCases.find(k => k.id === id);
+  if (!kase) return sendJson(res, 404, { error: 'Support case not found' });
+  const order = state.orders.find(o => o.id === kase.orderId);
+  if (!order) return sendJson(res, 404, { error: 'Order not found' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const text = String(body.text || '').trim().slice(0, 500);
+  if (!text) return sendJson(res, 400, { error: 'Please write a reply first' });
+  if (!Array.isArray(order.chat)) order.chat = [];
+  const msg = { from: 'kitchen', text, photo: '', at: new Date().toISOString() };
+  order.chat.push(msg);
+  saveState();
+  return sendJson(res, 201, { message: msg, messages: order.chat });
+}
+async function staffIssueCoupon(req, res, id) {
+  const kase = state.supportCases.find(k => k.id === id);
+  if (!kase) return sendJson(res, 404, { error: 'Support case not found' });
+  let body;
+  try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: 'Bad request body' }); }
+  const kind = body.kind === 'percent' ? 'percent' : body.kind === 'flat' ? 'flat' : null;
+  if (!kind) return sendJson(res, 400, { error: 'Please choose a flat amount or a percent' });
+  const value = parseInt(body.value, 10);
+  if (kind === 'flat' && (!Number.isInteger(value) || value < 1 || value > 100000)) {
+    return sendJson(res, 400, { error: 'The flat amount should be between Rs 1 and Rs 100000' });
+  }
+  if (kind === 'percent' && (!Number.isInteger(value) || value < 1 || value > 90)) {
+    return sendJson(res, 400, { error: 'The percent should be between 1 and 90' });
+  }
+  let cap = 0;
+  if (kind === 'percent' && body.cap !== undefined && body.cap !== null && body.cap !== '') {
+    cap = parseInt(body.cap, 10);
+    if (!Number.isInteger(cap) || cap < 0 || cap > 100000) return sendJson(res, 400, { error: 'The cap should be zero or more' });
+  }
+  const now = new Date();
+  const coupon = {
+    code: newCouponCode(), phone: kase.phone, kind, value, cap,
+    caseId: kase.id, orderId: kase.orderId,
+    issuedAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + 30 * 24 * 3600 * 1000).toISOString(),
+    usedAt: null, usedOrderId: null
+  };
+  state.coupons.push(coupon);
+  saveState();
+  return sendJson(res, 201, { coupon: { ...coupon, state: 'active' } });
+}
 async function staffEditDish(req, res, id) {
   const dish = dishById(id);
   if (!dish) return sendJson(res, 404, { error: 'Dish not found' });
@@ -1380,6 +1750,22 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { configured: razorpayConfigured(), keyId: razorpayConfigured() ? RAZORPAY_KEY_ID : null });
     }
     if (p === '/api/orders' && req.method === 'POST') return placeOrder(req, res);
+    if (p === '/api/orders/history' && req.method === 'GET') return customerHistory(req, res);
+    if (p === '/api/coupons/check' && req.method === 'POST') return checkCoupon(req, res);
+    const rateRoute = /^\/api\/orders\/(\d+)\/rate$/.exec(p);
+    if (rateRoute && req.method === 'POST') return rateOrder(req, res, rateRoute[1]);
+    const supRoute = /^\/api\/orders\/(\d+)\/support$/.exec(p);
+    if (supRoute && req.method === 'POST') return createSupportCase(req, res, supRoute[1]);
+    const chatRoute = /^\/api\/orders\/(\d+)\/chat$/.exec(p);
+    if (chatRoute && req.method === 'GET') return orderChat(req, res, chatRoute[1]);
+    if (chatRoute && req.method === 'POST') return postChatMessage(req, res, chatRoute[1]);
+    if (p === '/api/partner/login' && req.method === 'POST') return partnerLogin(req, res);
+    if (p === '/api/partner/me' && req.method === 'GET') return partnerMe(req, res);
+    if (p === '/api/partner/orders' && req.method === 'GET') return partnerOrders(req, res);
+    const pPick = /^\/api\/partner\/orders\/(\d+)\/pick$/.exec(p);
+    if (pPick && req.method === 'POST') return partnerPick(req, res, pPick[1]);
+    const pDone = /^\/api\/partner\/orders\/(\d+)\/delivered$/.exec(p);
+    if (pDone && req.method === 'POST') return partnerDelivered(req, res, pDone[1]);
     const payStart = /^\/api\/orders\/(\d+)\/pay$/.exec(p);
     if (payStart && req.method === 'POST') return startOrderPayment(req, res, payStart[1]);
     const payVerify = /^\/api\/orders\/(\d+)\/pay\/verify$/.exec(p);
@@ -1426,6 +1812,13 @@ const server = http.createServer(async (req, res) => {
         return staffSetThreshold(req, res, thr[1]);
       }
       if (p === '/api/staff/menu' && req.method === 'GET') return staffMenu(res);
+      if (p === '/api/staff/support' && req.method === 'GET') return staffSupport(res);
+      const supResolve = /^\/api\/staff\/support\/([\w-]+)\/resolve$/.exec(p);
+      if (supResolve && req.method === 'POST') return staffResolveCase(req, res, supResolve[1]);
+      const supReply = /^\/api\/staff\/support\/([\w-]+)\/reply$/.exec(p);
+      if (supReply && req.method === 'POST') return staffReplyCase(req, res, supReply[1]);
+      const supCoupon = /^\/api\/staff\/support\/([\w-]+)\/coupon$/.exec(p);
+      if (supCoupon && req.method === 'POST') return staffIssueCoupon(req, res, supCoupon[1]);
       const edit = /^\/api\/staff\/dishes\/([\w-]+)$/.exec(p);
       if (edit && req.method === 'PATCH') {
         if (role !== 'owner') return sendJson(res, 403, { error: 'Only the owner can change menu timings' });
